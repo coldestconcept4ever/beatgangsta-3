@@ -303,33 +303,33 @@ export const DrumKitModal: React.FC<DrumKitModalProps> = ({ isOpen, onClose, onS
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[400000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[400000] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className={`w-full max-w-2xl rounded-[2.5rem] border shadow-2xl overflow-hidden flex flex-col max-h-[90vh] ${styles.bg} ${styles.border} ${styles.text}`}
+        className={`w-full max-w-2xl rounded-3xl sm:rounded-[2.5rem] border shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] ${styles.bg} ${styles.border} ${styles.text}`}
       >
         {/* Header */}
-        <div className="p-6 border-b border-current/10 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-orange-500/20 flex items-center justify-center text-orange-500">
-              <Drum size={24} />
+        <div className="p-4 sm:p-6 border-b border-current/10 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 rounded-2xl bg-orange-500/20 flex items-center justify-center text-orange-500">
+              <Drum size={22} />
             </div>
-            <div>
-              <h2 className="text-xl font-black uppercase tracking-tighter">{t('drum_kit_lab')}</h2>
-              <p className="text-[10px] font-bold uppercase tracking-widest opacity-50">{t('configure_custom_shell_pack')}</p>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-black uppercase tracking-tighter truncate">{t('drum_kit_lab')}</h2>
+              <p className="text-[10px] font-bold uppercase tracking-widest opacity-50 truncate">{t('configure_custom_shell_pack')}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-full transition-colors">
+          <button onClick={onClose} aria-label="Close Drum Kit Lab" className="min-w-[44px] min-h-[44px] p-2 hover:bg-white/5 rounded-full transition-colors flex items-center justify-center shrink-0">
             <X size={24} />
           </button>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
           <div className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-black uppercase tracking-widest opacity-50">{t('kit_type')}</label>
                   <select 

@@ -225,8 +225,8 @@ export const StudioCopilotChat: React.FC<StudioCopilotChatProps> = ({
   return (
     <div className={`fixed z-[300] transition-all duration-300 shadow-2xl flex flex-col overflow-hidden backdrop-blur-2xl border ${
       isExpanded 
-        ? 'inset-4 sm:inset-10 rounded-3xl bg-[#06101c]/95 border-sky-500/40' 
-        : 'bottom-4 right-4 sm:bottom-6 sm:right-6 w-[95vw] sm:w-[480px] h-[640px] max-h-[85vh] rounded-2xl bg-[#06101c]/95 border-sky-500/30'
+        ? 'inset-2 sm:inset-10 rounded-3xl bg-[#06101c]/95 border-sky-500/40' 
+        : 'bottom-[76px] left-2 right-2 sm:left-auto sm:bottom-6 sm:right-6 w-auto sm:w-[480px] h-[72dvh] sm:h-[640px] max-h-[82dvh] rounded-2xl bg-[#06101c]/95 border-sky-500/30'
     }`}>
       {/* Top Header */}
       <div className="p-3.5 sm:p-4 border-b border-[#14283f] bg-[#081525]/90 flex items-center justify-between shrink-0">
@@ -264,14 +264,14 @@ export const StudioCopilotChat: React.FC<StudioCopilotChatProps> = ({
           )}
           <button
             onClick={() => setIsExpanded(!isExpanded)}
-            className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+            className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors flex items-center justify-center"
             title={isExpanded ? 'Minimize' : 'Expand'}
           >
-            {isExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isExpanded ? <Minimize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <Maximize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
           </button>
           <button
             onClick={onClose}
-            className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+            className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors flex items-center justify-center"
             title="Close Co-Pilot"
           >
             <X className="w-4 h-4" />
@@ -351,7 +351,7 @@ export const StudioCopilotChat: React.FC<StudioCopilotChatProps> = ({
                 {!isUser && (
                   <button
                     onClick={() => handleCopyText(m.content, m.id)}
-                    className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded bg-[#071322] hover:bg-[#102033] text-gray-400 hover:text-white border border-[#1b3450]"
+                    className="absolute top-2.5 right-2.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5 rounded bg-[#071322] hover:bg-[#102033] text-gray-400 hover:text-white border border-[#1b3450]"
                     title="Copy advice"
                   >
                     {copiedId === m.id ? (
@@ -415,10 +415,10 @@ export const StudioCopilotChat: React.FC<StudioCopilotChatProps> = ({
         <button
           onClick={() => handleSendMessage()}
           disabled={!inputValue.trim() || isLoading}
-          className="w-9 h-9 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md active:scale-95 shrink-0"
+          className="min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md active:scale-95 shrink-0"
           title="Send"
         >
-          <Send className="w-3.5 h-3.5" />
+          <Send className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </button>
       </div>
     </div>

@@ -19,14 +19,20 @@ import {
   Sliders
 } from 'lucide-react';
 import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
 import { splitAudioBufferIntoStems, IsolatedStems, StemKey } from '../utils/picoStemSplitter';
-import { isNeuralModelCached, hasWebGpuSupport } from '../utils/stemInference';
+import { isNeuralModelCached, hasWebGpuSupport, OnnxExecutionMode } from '../utils/stemInference';
 import { extractNotesFromAudioBuffer, extractDrumPatternFromAudioBuffer } from '../utils/audioPitchAnalyzer';
 import { audioBufferToWavBlob } from '../utils/wavEncoder';
 import { BeatRecipe, SampleVaultItem } from '../types';
 import { DEFAULT_COSMOS_FACTORY_SAMPLES } from './SampleVaultModal';
 import { repairWavyVocalBuffer } from '../utils/stemArtifactRepair';
+import {
+  isMobileOrLowMemoryDevice,
+  requiresCloudOnnxOffload,
+  unlockAudioContext,
+  decodeAudioFileCrossPlatform,
+  saveBlobCrossPlatform,
+} from '../utils/mobileAudio';
 
 const STEM_UI_DEFS: Array<{
   key: StemKey;
@@ -68,7 +74,10 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [exportLabel, setExportLabel] = useState('');
   const [exportPct, setExportPct] = useState(0);
-  const [isDeepMode, setIsDeepMode] = useState<boolean>(true); // Default to Studio Deep Engine as requested
+  const isMobileDevice = React.useMemo(() => isMobileOrLowMemoryDevice(), []);
+  const prefersCloudOnnx = React.useMemo(() => requiresCloudOnnxOffload(), []);
+  const [isDeepMode, setIsDeepMode] = useState<boolean>(true);
+  const [onnxMode, setOnnxMode] = useState<OnnxExecutionMode>('auto');
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [stems, setStems] = useState<IsolatedStems | null>(null);
   const [fileName, setFileName] = useState<string>('');
@@ -94,15 +103,11 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
   const playbackOffsetRef = React.useRef<number>(0);
   const lastActiveStemsRef = React.useRef<Set<string>>(new Set());
 
-  // Manage persistent AudioContext for stem previews (Chrome tab limit = 6 max)
+  // Manage shared cross-platform AudioContext (unlocks synchronously on iOS Safari / Android Chrome)
   const getPreviewAudioCtx = () => {
-    if (!previewAudioCtxRef.current || previewAudioCtxRef.current.state === 'closed') {
-      previewAudioCtxRef.current = new AudioContext();
-    }
-    if (previewAudioCtxRef.current.state === 'suspended') {
-      previewAudioCtxRef.current.resume();
-    }
-    return previewAudioCtxRef.current;
+    const ctx = unlockAudioContext();
+    previewAudioCtxRef.current = ctx;
+    return ctx;
   };
 
   React.useEffect(() => {
@@ -114,9 +119,10 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
       if (audioSource) {
         try { audioSource.stop(); } catch {}
       }
-      if (previewAudioCtxRef.current && previewAudioCtxRef.current.state !== 'closed') {
-        previewAudioCtxRef.current.close().catch(() => {});
-      }
+      Object.values(activeSourcesRef.current).forEach((src) => {
+        try { src.stop(); } catch {}
+      });
+      activeSourcesRef.current = {};
     };
   }, []);
 
@@ -345,7 +351,8 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     }
   };
 
-  const handleLoadAndDeWaverWavyVox = async () => {
+  const handleDeWaverFileUpload = async (file: File) => {
+    if (!file) return;
     if (activeCancelRef.current) {
       activeCancelRef.current();
       activeCancelRef.current = null;
@@ -353,18 +360,15 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     stopAllStems();
     setStems(null);
     setTranscriptionDiagnostics([]);
-    setFileName('dry_vox_d23fade6_DeWaved.wav');
+    const safeTitle = file.name.replace(/\.[^/.]+$/, '');
+    setFileName(`${safeTitle}_DeWaved.wav`);
     setErrorMessage(null);
     setIsProcessing(true);
     setProgressPct(15);
-    setProgressLabel('Loading Uploaded Wavy Vocal (dry_vox_d23fade6.wav)...');
+    setProgressLabel(`Decoding Vocal (${file.name})...`);
 
     try {
-      const res = await fetch('/assets/aistudio/dry_vox_d23fade6.wav');
-      const arrayBuffer = await res.arrayBuffer();
-      const decodeCtx = new AudioContext();
-      const audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
-      decodeCtx.close().catch(() => {});
+      const audioBuffer = await decodeAudioFileCrossPlatform(file);
 
       setProgressPct(60);
       setProgressLabel('Applying Phase-Coherence De-Waver & Comb-Filter Repair...');
@@ -411,7 +415,7 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     } catch (err: any) {
       console.error('Error repairing wavy vox:', err);
       setIsProcessing(false);
-      setErrorMessage(err?.message || 'Failed to load and repair dry_vox_d23fade6.wav');
+      setErrorMessage(err?.message || `Failed to decode and repair ${file.name}`);
     }
   };
 
@@ -428,26 +432,21 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     setErrorMessage(null);
     setIsProcessing(true);
     setProgressPct(4);
+    const effectiveCloudOnnx = isDeepMode && (onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx));
     setProgressLabel(
       isDeepMode
-        ? 'Initializing HTDemucs 6-Stem Neural Model (WebGPU / WASM)...'
+        ? effectiveCloudOnnx
+          ? 'Initializing Cloud HTDemucs 6-Stem ONNX Node (0 Phone RAM)...'
+          : 'Initializing HTDemucs 6-Stem Neural Model (WebGPU / WASM)...'
         : 'Initializing Fast Local DSP Engine (2048-pt STFT + 2D HPSS)...'
     );
 
     console.group('%c[BEAT-GANGSTA STEM INGESTION]', 'color: #38bdf8; font-weight: bold; font-size: 13px; background: #0f172a; padding: 4px;');
-    console.log(`File: "${file.name}", Size: ${(file.size / (1024 * 1024)).toFixed(2)} MB, Type: "${file.type}", Mode: ${isDeepMode ? 'Studio Neural AI (HTDemucs 6-Stem)' : 'Fast Local DSP'}`);
+    console.log(`File: "${file.name}", Size: ${(file.size / (1024 * 1024)).toFixed(2)} MB, Type: "${file.type}", Mode: ${isDeepMode ? `Studio Neural AI (HTDemucs 6-Stem • ${onnxMode})` : 'Fast Local DSP'}`);
     console.groupEnd();
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const decodeCtx = new AudioContext();
-      let audioBuffer: AudioBuffer;
-      try {
-        audioBuffer = await decodeCtx.decodeAudioData(arrayBuffer);
-      } finally {
-        // Guarantee immediate closure of temporary decoding context
-        decodeCtx.close().catch(() => {});
-      }
+      const audioBuffer = await decodeAudioFileCrossPlatform(file);
 
       const isolated = await splitAudioBufferIntoStems(
         audioBuffer,
@@ -458,7 +457,8 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
         isDeepMode,
         (cancelFn) => {
           activeCancelRef.current = cancelFn;
-        }
+        },
+        onnxMode
       );
 
       setStems(isolated);
@@ -562,11 +562,13 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
         `Source Track: ${fileName}`,
         `Detected Studio BPM: ${stems.detectedBpm} BPM`,
         `Separation Engine: ${
-          stems.engineUsed === 'neural-webgpu'
-            ? 'HTDemucs 6-Stem Neural ONNX (WebGPU Acceleration)'
-            : stems.engineUsed === 'neural-wasm'
-              ? 'HTDemucs 6-Stem Neural ONNX (WASM CPU)'
-              : 'Local 4096-pt STFT + 2D HPSS DSP'
+          stems.engineUsed === 'neural-cloud-onnx'
+            ? 'HTDemucs 6-Stem Real ONNX (Cloud-Node Native Inference)'
+            : stems.engineUsed === 'neural-webgpu'
+              ? 'HTDemucs 6-Stem Neural ONNX (WebGPU Acceleration)'
+              : stems.engineUsed === 'neural-wasm'
+                ? 'HTDemucs 6-Stem Neural ONNX (WASM CPU)'
+                : 'Local 4096-pt STFT + 2D HPSS DSP'
         }`,
         `Detected Active Stems: ${activeDefs.length}`,
         ``,
@@ -574,7 +576,9 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
         ...activeDefs.map((d, i) => `  ${i + 1}. ${d.name.padEnd(16)} -> ${d.fileName}`),
         ``,
         `Sample Rate: 44.1 kHz, 16-bit PCM Linear WAV`,
-        `100% Client-Side Local Separation. 0 Server Tokens.`,
+        stems.engineUsed === 'neural-cloud-onnx'
+          ? `Real HTDemucs 6-Stem ONNX Cloud-Node Offload (Mobile Low-RAM Safe). 0 AI Tokens.`
+          : `100% Client-Side Local Separation. 0 Server Tokens.`,
         `Export Timestamp: ${new Date().toISOString()}`,
         `================================================`,
       ].join('\n');
@@ -587,7 +591,7 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
       const zipBlob = await zip.generateAsync({ type: 'blob' });
       setZipDownloadPct(100);
 
-      saveAs(zipBlob, `${safeTitle}_Isolated_WAV_Stems.zip`);
+      saveBlobCrossPlatform(zipBlob, `${safeTitle}_Isolated_WAV_Stems.zip`);
       setZipDownloadedSuccess(true);
     } catch (err: any) {
       console.error('Error packaging WAV stems zip:', err);
@@ -959,20 +963,22 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     }
 
     const engineSummary =
-      stems.engineUsed === 'neural-webgpu'
-        ? 'HTDemucs 6-Stem Neural ONNX (WebGPU)'
-        : stems.engineUsed === 'neural-wasm'
-          ? 'HTDemucs 6-Stem Neural ONNX (WASM)'
-          : stems.engineUsed === 'dsp-stft-fallback'
-            ? 'Local 4096-pt STFT + 2D HPSS + KL-NMF DSP Fallback'
-            : 'Local STFT + 2D HPSS DSP';
+      stems.engineUsed === 'neural-cloud-onnx'
+        ? 'HTDemucs 6-Stem Real ONNX (Cloud Node)'
+        : stems.engineUsed === 'neural-webgpu'
+          ? 'HTDemucs 6-Stem Neural ONNX (WebGPU)'
+          : stems.engineUsed === 'neural-wasm'
+            ? 'HTDemucs 6-Stem Neural ONNX (WASM)'
+            : stems.engineUsed === 'dsp-stft-fallback'
+              ? 'Local 4096-pt STFT + 2D HPSS + KL-NMF DSP Fallback'
+              : 'Local STFT + 2D HPSS DSP';
 
     const recipe: Partial<BeatRecipe> = {
       title: `${safeTitle} (1:1 Multi-Stem Re-Synthesis)`,
       bpm: stems.detectedBpm,
       recommendedScale: primaryMelodicResult.detectedKey,
       chordProgression: primaryMelodicResult.chordProgression,
-      description: `1:1 multi-stem separation of "${safeTitle}". Generated ${activeDefs.length} isolated active WAV stems 100% locally in-browser via ${engineSummary}.`,
+      description: `1:1 multi-stem separation of "${safeTitle}". Generated ${activeDefs.length} isolated active WAV stems via ${engineSummary}.`,
       detectedSectionLengths: sectionLengths,
       songBreakdown: {
         canonicalSongInfo: {
@@ -1220,51 +1226,56 @@ const getStemModalTheme = (theme: string) => {
 
   return (
     <AnimatePresence>
-      {/* Minimized Moveable Floating Glass Widget */}
+      {/* Minimized Moveable Floating Glass Widget (Mobile-safe anchored above bottom toolbar; draggable on desktop) */}
       {isMinimized && stems && (
         <motion.div
-          drag
+          drag={!isMobileDevice}
           dragMomentum={false}
-          initial={{ opacity: 0, scale: 0.8, y: 50 }}
+          initial={{ opacity: 0, scale: 0.9, y: 40 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.8, y: 50 }}
-          className={`fixed bottom-6 right-6 z-[250] p-4 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.6)] backdrop-blur-3xl border w-80 cursor-grab active:cursor-grabbing ${currentTheme.dialog}`}
+          exit={{ opacity: 0, scale: 0.9, y: 40 }}
+          className={`fixed bottom-[86px] sm:bottom-6 left-3 right-3 sm:left-auto sm:right-6 z-[250] p-3.5 sm:p-4 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.6)] backdrop-blur-3xl border w-auto sm:w-80 max-w-[calc(100vw-1.5rem)] sm:cursor-grab sm:active:cursor-grabbing ${currentTheme.dialog}`}
         >
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center justify-between mb-2 gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className={`w-2 h-2 rounded-full ${activePlayingStems.size > 0 ? 'bg-emerald-500 animate-ping' : 'bg-sky-400'}`} />
+              <span className={`w-2 h-2 rounded-full shrink-0 ${activePlayingStems.size > 0 ? 'bg-emerald-500 animate-ping' : 'bg-sky-400'}`} />
               <span className={`text-[11px] font-black uppercase tracking-wider truncate ${currentTheme.titleText}`}>
                 {fileName || 'Isolated Stems'}
               </span>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsMinimized(false)}
-                className={`p-1.5 rounded-full transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
+                className={`min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] p-2 sm:p-1.5 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
                 title="Maximize Player"
               >
-                <Maximize2 className="w-3.5 h-3.5" />
+                <Maximize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={handleClose}
-                className={`p-1.5 rounded-full transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
+                className={`min-w-[40px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] p-2 sm:p-1.5 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
                 title="Close Player"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Mini Waveform & Scrubber */}
+          {/* Mini Waveform & Touch Scrubber */}
           <div className="space-y-1.5 mb-3">
-            <div 
-              className="h-10 w-full bg-black/20 dark:bg-white/10 rounded-xl overflow-hidden flex items-center px-1 gap-0.5 cursor-pointer relative"
-              onClick={(e) => {
+            <div
+              className="h-11 sm:h-10 w-full bg-black/20 dark:bg-white/10 rounded-xl overflow-hidden flex items-center px-1 gap-0.5 cursor-pointer relative touch-none select-none"
+              onPointerDown={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const clickX = e.clientX - rect.left;
-                const pct = Math.max(0, Math.min(1, clickX / rect.width));
+                const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                seekTo(pct * totalDuration);
+              }}
+              onPointerMove={(e) => {
+                if (e.buttons !== 1 && e.pointerType === 'mouse') return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                 seekTo(pct * totalDuration);
               }}
             >
@@ -1282,7 +1293,7 @@ const getStemModalTheme = (theme: string) => {
                 );
               })}
             </div>
-            <div className={`flex justify-between text-[9px] font-bold ${currentTheme.subText}`}>
+            <div className={`flex justify-between text-[10px] font-bold font-mono tabular-nums ${currentTheme.subText}`}>
               <span>{formatTime(playbackCurrentTime)}</span>
               <span>{activePlayingStems.size} active stem{activePlayingStems.size === 1 ? '' : 's'}</span>
               <span>{formatTime(totalDuration)}</span>
@@ -1294,7 +1305,7 @@ const getStemModalTheme = (theme: string) => {
             <button
               type="button"
               onClick={togglePlayAllOrResume}
-              className={`flex-1 py-2 px-3 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95 ${
+              className={`flex-1 min-h-[42px] py-2 px-3 rounded-full text-[11px] sm:text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95 ${
                 activePlayingStems.size > 0 ? currentTheme.playBtnActive : currentTheme.exportBtn
               }`}
             >
@@ -1305,7 +1316,7 @@ const getStemModalTheme = (theme: string) => {
               <button
                 type="button"
                 onClick={stopAllStems}
-                className={`py-2 px-3 rounded-full text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 ${currentTheme.stopBtn}`}
+                className={`min-h-[42px] py-2 px-3.5 rounded-full text-[11px] sm:text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 ${currentTheme.stopBtn}`}
               >
                 Stop
               </button>
@@ -1315,34 +1326,34 @@ const getStemModalTheme = (theme: string) => {
       )}
 
       {/* Full Modal Overlay */}
-      <div className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 ${currentTheme.overlay}`}>
+      <div className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-6 ${currentTheme.overlay}`}>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
-          className={`w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[2.5rem] sm:rounded-[3rem] p-6 sm:p-10 border shadow-2xl backdrop-blur-3xl transition-all duration-300 ${currentTheme.dialog}`}
+          className={`w-full max-w-4xl max-h-[92dvh] overflow-y-auto rounded-[1.75rem] sm:rounded-[3rem] p-4 sm:p-10 border shadow-2xl backdrop-blur-3xl transition-all duration-300 ${currentTheme.dialog}`}
         >
           {/* Header */}
-          <div className={`flex items-center justify-between pb-6 mb-6 border-b ${currentTheme.headerBorder}`}>
-            <div className="flex items-center gap-3.5">
-              <div className={`p-3 rounded-2xl ${currentTheme.iconBox}`}>
-                <Sparkles className="w-6 h-6" />
+          <div className={`flex items-start sm:items-center justify-between gap-3 pb-4 sm:pb-6 mb-4 sm:mb-6 border-b ${currentTheme.headerBorder}`}>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`p-2.5 sm:p-3 rounded-2xl shrink-0 ${currentTheme.iconBox}`}>
+                <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <h3 className={`text-base sm:text-lg font-black uppercase tracking-[0.14em] leading-tight ${currentTheme.titleText}`}>
-                  Pico/Nano Local Audio Stem Separator & Transcription Engine
+              <div className="min-w-0">
+                <h3 className={`text-sm sm:text-lg font-black uppercase tracking-[0.1em] sm:tracking-[0.14em] leading-tight ${currentTheme.titleText}`}>
+                  Pico/Nano Local Audio Stem Separator &amp; Transcription Engine
                 </h3>
-                <p className={`text-xs font-bold flex items-center gap-1.5 mt-1 ${currentTheme.badgeText}`}>
+                <p className={`text-[11px] sm:text-xs font-bold flex items-center gap-1.5 mt-1 ${currentTheme.badgeText}`}>
                   <ShieldCheck className="w-4 h-4 shrink-0" /> 100% Client-Side Local Processing • 0 AI Tokens • 0 Cost
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {stems && (
                 <button
                   type="button"
                   onClick={() => setIsMinimized(true)}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
+                  className={`min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
                   title="Minimize to Floating Player"
                 >
                   <Minus className="w-4 h-4" />
@@ -1350,7 +1361,7 @@ const getStemModalTheme = (theme: string) => {
               )}
               <button
                 onClick={handleClose}
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
+                className={`min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
                 title="Close Modal"
               >
                 <X className="w-5 h-5" />
@@ -1360,60 +1371,108 @@ const getStemModalTheme = (theme: string) => {
 
           {/* Separation & MIDI Engine Selector */}
           {!stems && !isProcessing && (
-            <div className={`mb-6 p-5 rounded-3xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 backdrop-blur-xl ${currentTheme.sectionCard}`}>
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-widest opacity-60 block">Separation & MIDI Engine</span>
-                <span className="text-xs font-black tracking-wide">
-                  {isDeepMode ? 'Studio Neural AI (HTDemucs 6-Stem • WebGPU / WASM)' : 'Fast Local DSP (2048-pt STFT + 2D HPSS)'}
-                </span>
-                <p className="text-[11px] opacity-75 mt-0.5">
-                  {isDeepMode
-                    ? 'Runs Meta HTDemucs 6-Stem ONNX UVR/Neural separation in a background Web Worker, then isolates drums, synths & pads.'
-                    : 'Instant 2048-pt STFT 2D HPSS separation without downloading neural model weights.'}
-                </p>
-                {isDeepMode && (
-                  <p className="text-[10px] font-bold opacity-90 mt-1">
-                    {hasWebGpu === null ? 'Checking GPU...' : hasWebGpu ? 'WebGPU Acceleration Ready' : 'WASM CPU Backend'} •{' '}
-                    {neuralCached === null
-                      ? 'Checking local model cache...'
-                      : neuralCached
-                        ? 'Model Cached Locally (Ready Offline)'
-                        : '1st run downloads ~272 MB model once & caches locally'}
+            <div className={`mb-5 p-4 sm:p-5 rounded-3xl border flex flex-col gap-4 backdrop-blur-xl ${currentTheme.sectionCard}`}>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-widest opacity-60 block">Separation &amp; MIDI Engine</span>
+                  <span className="text-xs font-black tracking-wide">
+                    {isDeepMode
+                      ? onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx)
+                        ? 'HTDemucs 6-Stem Real ONNX (Cloud Offload — 0 Phone RAM)'
+                        : 'Studio Neural AI (HTDemucs 6-Stem • WebGPU / WASM)'
+                      : 'Fast Local DSP (2048-pt STFT + 2D HPSS)'}
+                  </span>
+                  <p className="text-[11px] opacity-80 mt-0.5 leading-relaxed">
+                    {isDeepMode
+                      ? onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx)
+                        ? 'Runs the real Meta HTDemucs 6-Stem ONNX model on our native server runtime so mobile browsers get authentic neural stems with zero 272 MB phone RAM crash.'
+                        : 'Runs Meta HTDemucs 6-Stem ONNX UVR/Neural separation in a memory-hardened Web Worker (with automatic Cloud ONNX failover if mobile RAM spikes).'
+                      : 'Instant offline 2048-pt STFT 2D HPSS separation without network or neural weights.'}
                   </p>
-                )}
+                  {isDeepMode && (
+                    <p className="text-[10px] font-bold opacity-90 mt-1">
+                      {onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx)
+                        ? 'Native ONNX Runtime CPU Node • 0 MB Mobile Model RAM • Saves 272 MB Phone Download'
+                        : `${hasWebGpu === null ? 'Checking GPU...' : hasWebGpu ? 'WebGPU Acceleration Ready' : 'WASM CPU Backend'} • ${
+                            neuralCached === null
+                              ? 'Checking local model cache...'
+                              : neuralCached
+                                ? 'Model Cached Locally (Ready Offline)'
+                                : '1st run downloads ~272 MB model once & caches locally'
+                          }`}
+                    </p>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsDeepMode(true)}
+                    className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-full text-[10px] font-black tracking-[0.12em] sm:tracking-[0.18em] uppercase transition-all shadow-md active:scale-95 whitespace-nowrap ${
+                      isDeepMode ? currentTheme.activePill : currentTheme.inactivePill
+                    }`}
+                  >
+                    Studio Neural AI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDeepMode(false)}
+                    className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-full text-[10px] font-black tracking-[0.12em] sm:tracking-[0.18em] uppercase transition-all shadow-md active:scale-95 whitespace-nowrap ${
+                      !isDeepMode ? currentTheme.activePill : currentTheme.inactivePill
+                    }`}
+                  >
+                    Fast Local DSP
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsDeepMode(true)}
-                  className={`px-5 py-2.5 rounded-full text-[10px] font-black tracking-[0.18em] uppercase transition-all shadow-md active:scale-95 ${
-                    isDeepMode ? currentTheme.activePill : currentTheme.inactivePill
-                  }`}
-                >
-                  Studio Neural AI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsDeepMode(false)}
-                  className={`px-5 py-2.5 rounded-full text-[10px] font-black tracking-[0.18em] uppercase transition-all shadow-md active:scale-95 ${
-                    !isDeepMode ? currentTheme.activePill : currentTheme.inactivePill
-                  }`}
-                >
-                  Fast Local DSP
-                </button>
-              </div>
+
+              {isDeepMode && (
+                <div className="pt-3 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="text-[10px] font-bold opacity-80">
+                    ONNX Runtime Path:{' '}
+                    <span className="opacity-100">
+                      {onnxMode === 'auto'
+                        ? isMobileDevice
+                          ? 'Auto (Cloud ONNX Safe on Mobile)'
+                          : 'Auto (On-Device + Cloud Failover)'
+                        : onnxMode === 'cloud'
+                          ? 'Cloud ONNX Forced (0 Phone RAM)'
+                          : 'On-Device Worker Forced'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 shrink-0">
+                    {(
+                      [
+                        { id: 'auto', label: isMobileDevice ? 'Auto (Cloud)' : 'Auto' },
+                        { id: 'cloud', label: 'Cloud ONNX' },
+                        { id: 'device', label: 'On-Device' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setOnnxMode(opt.id)}
+                        className={`min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 ${
+                          onnxMode === opt.id ? currentTheme.activePill : currentTheme.inactivePill
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* Error Banner */}
           {errorMessage && !isProcessing && (
-            <div className="mb-6 p-4 rounded-2xl bg-red-950/60 border border-red-500/40 flex items-start gap-3 text-red-200">
+            <div className="mb-5 p-4 rounded-2xl bg-red-950/60 border border-red-500/40 flex items-start gap-3 text-red-200">
               <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-1 text-left">
                 <h5 className="text-xs font-black uppercase tracking-wider text-red-300">Audio Processing Diagnostic</h5>
                 <p className="text-xs font-medium text-white/90">{errorMessage}</p>
                 <p className="text-[10px] text-white/60">
-                  Detailed developer diagnostics have been logged to your browser console (F12 / Developer Tools) under <code>[BEAT-GANGSTA STEM PIPELINE ERROR]</code> for easy copying.
+                  If uploading from iPhone/Android, keep Cloud ONNX (Auto) selected to run HTDemucs with zero phone RAM, or switch to Fast Local DSP if offline.
                 </p>
               </div>
             </div>
@@ -1425,29 +1484,34 @@ const getStemModalTheme = (theme: string) => {
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
+                unlockAudioContext();
                 if (e.dataTransfer.files[0]) handleFileUpload(e.dataTransfer.files[0]);
               }}
-              className={`p-10 sm:p-14 rounded-[2rem] border-2 border-dashed transition-all text-center flex flex-col items-center justify-center cursor-pointer ${currentTheme.dropzone}`}
+              className={`p-7 sm:p-14 rounded-[1.75rem] sm:rounded-[2rem] border-2 border-dashed transition-all text-center flex flex-col items-center justify-center cursor-pointer ${currentTheme.dropzone}`}
             >
               <input
                 type="file"
-                accept="audio/mp3,audio/wav,audio/m4a,audio/flac"
+                accept="audio/*,.mp3,.wav,.m4a,.flac,.aac,.ogg,.aiff,.webm"
                 className="hidden"
                 id="audio-stem-file-input"
+                onClick={() => unlockAudioContext()}
                 onChange={(e) => {
+                  unlockAudioContext();
                   if (e.target.files?.[0]) handleFileUpload(e.target.files[0]);
                 }}
               />
-              <label htmlFor="audio-stem-file-input" className="cursor-pointer flex flex-col items-center">
+              <label htmlFor="audio-stem-file-input" className="cursor-pointer flex flex-col items-center w-full">
                 <div className={`p-4 rounded-full mb-4 shadow-md ${currentTheme.dropIcon}`}>
-                  <Upload className="w-8 h-8 animate-bounce" />
+                  <Upload className="w-7 h-7 sm:w-8 sm:h-8 animate-bounce" />
                 </div>
-                <h4 className={`text-base font-black uppercase tracking-[0.14em] mb-2 ${currentTheme.titleText}`}>
-                  Drop MP3 or WAV Reference Track Here
+                <h4 className={`text-sm sm:text-base font-black uppercase tracking-[0.12em] sm:tracking-[0.14em] mb-2 ${currentTheme.titleText}`}>
+                  Tap to Select or Drop Audio Track
                 </h4>
                 <p className={`text-xs font-bold max-w-md ${currentTheme.subText}`}>
                   {isDeepMode
-                    ? 'Runs HTDemucs 6-Stem Neural ONNX separation in-browser (WebGPU/WASM) and hides empty stems automatically.'
+                    ? onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx)
+                      ? 'Runs the real Meta HTDemucs 6-Stem ONNX neural model on Cloud Node (0 Phone RAM) and hides empty stems automatically.'
+                      : 'Runs HTDemucs 6-Stem Neural ONNX separation in-browser (WebGPU/WASM) with Cloud ONNX failover, hiding empty stems automatically.'
                     : 'Fast STFT 2D HPSS separation in your browser, showing only detected active stems.'}
                 </p>
               </label>
@@ -1456,13 +1520,19 @@ const getStemModalTheme = (theme: string) => {
 
           {!stems && !isProcessing && (
             <div className="mt-4 flex justify-center">
-              <button
-                type="button"
-                onClick={handleLoadAndDeWaverWavyVox}
-                className="py-3 px-6 rounded-full font-black text-xs uppercase tracking-wider bg-gradient-to-r from-pink-600 via-rose-600 to-amber-600 text-white shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
-              >
-                🎤 Fix Wavy Stem Vocals (Load & De-Waver dry_vox_d23fade6.wav)
-              </button>
+              <label className="min-h-[44px] py-3 px-5 rounded-full font-black text-xs uppercase tracking-wider bg-gradient-to-r from-pink-600 via-rose-600 to-amber-600 text-white shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2 text-center cursor-pointer">
+                <span>🎤 Fix Wavy Stem Vocals (De-Waver WAV/MP3)</span>
+                <input
+                  type="file"
+                  accept="audio/*,.wav,.mp3,.m4a,.flac,.aac,.ogg,.aiff,.webm"
+                  className="hidden"
+                  onClick={() => unlockAudioContext()}
+                  onChange={(e) => {
+                    unlockAudioContext();
+                    if (e.target.files?.[0]) handleDeWaverFileUpload(e.target.files[0]);
+                  }}
+                />
+              </label>
             </div>
           )}
 
@@ -1479,7 +1549,9 @@ const getStemModalTheme = (theme: string) => {
                 <h4 className={`text-sm font-black uppercase tracking-[0.16em] ${currentTheme.titleText}`}>{progressLabel}</h4>
                 <p className={`text-[11px] font-bold ${currentTheme.subText}`}>
                   {isDeepMode
-                    ? 'Meta HTDemucs 6-Stem ONNX Neural Separation • WebGPU/WASM Worker • Auto Drum & Synth Isolation'
+                    ? onnxMode === 'cloud' || (onnxMode === 'auto' && prefersCloudOnnx)
+                      ? 'Meta HTDemucs 6-Stem Real ONNX • Cloud-Node Native Runtime (0 Phone RAM) • Auto Drum & Synth Isolation'
+                      : 'Meta HTDemucs 6-Stem ONNX Neural Separation • WebGPU/WASM Worker + Cloud Failover'
                     : 'Running Fast 2048-pt STFT 2D HPSS Separation...'}
                 </p>
                 <div className="w-full h-3 bg-black/10 dark:bg-white/10 rounded-full mx-auto overflow-hidden border border-white/20 p-0.5">
@@ -1504,13 +1576,15 @@ const getStemModalTheme = (theme: string) => {
                   <Check className="w-5 h-5 text-emerald-500 shrink-0" />
                   <span className={`text-xs font-black uppercase tracking-wider ${currentTheme.titleText}`}>
                     Extracted {fileName} • {stems.detectedBpm} BPM • {detectedStemDefs.length} Active Stem{detectedStemDefs.length === 1 ? '' : 's'} •{' '}
-                    {stems.engineUsed === 'neural-webgpu'
-                      ? 'HTDemucs 6-Stem (WebGPU)'
-                      : stems.engineUsed === 'neural-wasm'
-                        ? 'HTDemucs 6-Stem (WASM)'
-                        : stems.engineUsed === 'dsp-stft-fallback'
-                          ? 'Local STFT Fallback'
-                          : 'Local STFT DSP'}
+                    {stems.engineUsed === 'neural-cloud-onnx'
+                      ? 'HTDemucs 6-Stem (Cloud ONNX)'
+                      : stems.engineUsed === 'neural-webgpu'
+                        ? 'HTDemucs 6-Stem (WebGPU)'
+                        : stems.engineUsed === 'neural-wasm'
+                          ? 'HTDemucs 6-Stem (WASM)'
+                          : stems.engineUsed === 'dsp-stft-fallback'
+                            ? 'Local STFT Fallback'
+                            : 'Local STFT DSP'}
                   </span>
                 </div>
               </div>
@@ -1557,16 +1631,21 @@ const getStemModalTheme = (theme: string) => {
                   </div>
                 </div>
 
-                {/* Big Interactive Waveform Canvas / Bars */}
-                <div 
-                  className="h-24 w-full bg-black/25 dark:bg-white/10 rounded-2xl overflow-hidden flex items-center px-2 gap-1 cursor-pointer relative shadow-inner group"
-                  onClick={(e) => {
+                {/* Big Interactive Waveform Canvas / Bars (touch-scrub enabled) */}
+                <div
+                  className="h-24 w-full bg-black/25 dark:bg-white/10 rounded-2xl overflow-hidden flex items-center px-2 gap-1 cursor-pointer relative shadow-inner group touch-none select-none"
+                  onPointerDown={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const clickX = e.clientX - rect.left;
-                    const pct = Math.max(0, Math.min(1, clickX / rect.width));
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                     seekTo(pct * totalDuration);
                   }}
-                  title="Click to seek playback position"
+                  onPointerMove={(e) => {
+                    if (e.buttons !== 1 && e.pointerType === 'mouse') return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    seekTo(pct * totalDuration);
+                  }}
+                  title="Tap or drag to seek playback position"
                 >
                   {Array.from(waveformPeaks).map((peak, idx) => {
                     const barProgress = totalDuration > 0 ? playbackCurrentTime / totalDuration : 0;
@@ -1581,14 +1660,14 @@ const getStemModalTheme = (theme: string) => {
                       />
                     );
                   })}
-                  <div 
+                  <div
                     className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)] pointer-events-none transition-all duration-75"
                     style={{ left: `${totalDuration > 0 ? (playbackCurrentTime / totalDuration) * 100 : 0}%` }}
                   />
                 </div>
 
                 {/* Time & Seek Bar */}
-                <div className="flex items-center justify-between text-xs font-bold px-1">
+                <div className="flex items-center justify-between text-xs font-bold px-1 font-mono tabular-nums">
                   <span className={currentTheme.titleText}>{formatTime(playbackCurrentTime)}</span>
                   <input
                     type="range"
@@ -1597,7 +1676,7 @@ const getStemModalTheme = (theme: string) => {
                     step={0.01}
                     value={playbackCurrentTime}
                     onChange={(e) => seekTo(parseFloat(e.target.value))}
-                    className="w-full mx-4 accent-sky-500 cursor-pointer"
+                    className="w-full mx-3 sm:mx-4 accent-sky-500 cursor-pointer h-6"
                   />
                   <span className={currentTheme.titleText}>{formatTime(totalDuration)}</span>
                 </div>
@@ -1605,7 +1684,7 @@ const getStemModalTheme = (theme: string) => {
 
               {/* Detected Stems Grid (Empty/Undetected Stems Hidden) */}
               {detectedStemDefs.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-3.5">
                   {detectedStemDefs.map((s) => {
                     const isPlaying = activePlayingStems.has(s.key);
                     const info = stems.detectedStems?.[s.key];
@@ -1613,7 +1692,7 @@ const getStemModalTheme = (theme: string) => {
                     return (
                       <div
                         key={s.key}
-                        className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                        className={`p-3.5 sm:p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
                           isPlaying ? currentTheme.stemPlaying : currentTheme.stemCard
                         }`}
                       >
@@ -1621,7 +1700,7 @@ const getStemModalTheme = (theme: string) => {
                           <button
                             type="button"
                             onClick={() => toggleStemPreview(buf, s.key)}
-                            className={`p-3 rounded-full transition-all shrink-0 active:scale-95 ${
+                            className={`min-w-[44px] min-h-[44px] p-3 rounded-full transition-all shrink-0 active:scale-95 flex items-center justify-center ${
                               isPlaying ? currentTheme.playBtnActive : currentTheme.playBtnInactive
                             }`}
                           >
@@ -1629,7 +1708,7 @@ const getStemModalTheme = (theme: string) => {
                           </button>
                           <div className="min-w-0">
                             <h5 className={`text-[11px] font-black uppercase tracking-wider truncate ${currentTheme.titleText}`}>{s.name}</h5>
-                            <p className={`text-[9px] font-bold truncate ${currentTheme.subText}`}>
+                            <p className={`text-[10px] font-bold truncate ${currentTheme.subText}`}>
                               {isPlaying
                                 ? 'Playing (Synced)'
                                 : info
@@ -1638,7 +1717,7 @@ const getStemModalTheme = (theme: string) => {
                             </p>
                           </div>
                         </div>
-                        <Volume2 className={`w-3.5 h-3.5 shrink-0 ${isPlaying ? 'text-sky-500 animate-pulse' : 'opacity-40'}`} />
+                        <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying ? 'text-sky-500 animate-pulse' : 'opacity-40'}`} />
                       </div>
                     );
                   })}
@@ -1745,26 +1824,26 @@ const getStemModalTheme = (theme: string) => {
                     type="button"
                     disabled={isDownloadingZip || isExporting || detectedStemDefs.length === 0}
                     onClick={handleDownloadStemsZipOnly}
-                    className={`py-4 px-6 rounded-full font-black text-xs uppercase tracking-[0.16em] transition-all shadow-xl flex items-center justify-center gap-2 active:scale-98 ${
+                    className={`min-h-[48px] py-3.5 px-5 rounded-full font-black text-xs uppercase tracking-[0.12em] sm:tracking-[0.16em] transition-all shadow-xl flex items-center justify-center gap-2 active:scale-98 ${
                       isDownloadingZip || isExporting || detectedStemDefs.length === 0
                         ? currentTheme.exportDisabled
                         : currentTheme.inactivePill
                     }`}
                   >
-                    <Archive className="w-4 h-4" /> Download Stems Only (WAV Zip)
+                    <Archive className="w-4 h-4 shrink-0" /> Download Stems Only (WAV Zip)
                   </button>
 
                   <button
                     type="button"
                     disabled={isDownloadingZip || isExporting || detectedStemDefs.length === 0}
                     onClick={handleExportStemsAndRecipe}
-                    className={`py-4 px-6 rounded-full font-black text-xs uppercase tracking-[0.16em] transition-all shadow-xl flex items-center justify-center gap-2 active:scale-98 ${
+                    className={`min-h-[48px] py-3.5 px-5 rounded-full font-black text-xs uppercase tracking-[0.12em] sm:tracking-[0.16em] transition-all shadow-xl flex items-center justify-center gap-2 active:scale-98 ${
                       isDownloadingZip || isExporting || detectedStemDefs.length === 0
                         ? currentTheme.exportDisabled
                         : currentTheme.exportBtn
                     }`}
                   >
-                    <Download className="w-4 h-4" /> {isExporting ? 'Generating MIDI & Matching Vault...' : `Generate 1:1 MIDI & Match Vault (${detectedStemDefs.length} Stems)`}
+                    <Download className="w-4 h-4 shrink-0" /> {isExporting ? 'Generating MIDI & Matching Vault...' : `Generate 1:1 MIDI & Match Vault (${detectedStemDefs.length} Stems)`}
                   </button>
                 </div>
               </div>

@@ -103,7 +103,7 @@ const StepGrid = ({ steps = [], totalSteps, label, color, textColor, showVelocit
                     ${isActive ? 'shadow-sm scale-[1.02]' : ''}
                   `}
                 >
-                  <span className={`text-[9px] sm:text-[10px] font-mono font-bold transition-opacity ${isActive ? 'text-white opacity-90' : 'text-black/30 dark:text-white/30 opacity-0 group-hover:opacity-100'}`}>
+                  <span className={`text-[9px] sm:text-[10px] font-mono font-bold transition-opacity ${isActive ? 'text-white opacity-90' : 'text-black/35 dark:text-white/35 opacity-60 sm:opacity-0 sm:group-hover:opacity-100'}`}>
                     {stepNum}
                   </span>
                 </div>
@@ -418,14 +418,14 @@ export const DrumPatternDisplay: React.FC<DrumPatternDisplayProps> = ({ patterns
   return (
     <div className="w-full">
       <div className="flex flex-col sm:flex-row items-center justify-between mb-8 gap-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
           <div className={`w-2 h-2 rounded-full ${activeColor} animate-pulse`} />
           <div className="flex flex-col">
             <h4 className="text-xs font-black uppercase tracking-widest opacity-70">{t('drum_protocols')}</h4>
           </div>
           <button
             onClick={handleDownloadAllDrumPatterns}
-            className={`ml-2 flex items-center gap-1.5 px-2 py-1 rounded-md transition-all hover:scale-105 text-[10px] font-bold uppercase tracking-widest ${
+            className={`ml-2 flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-md transition-all hover:scale-105 text-[10px] font-bold uppercase tracking-widest ${
               theme === 'coldest' ? 'bg-sky-100 text-sky-700 hover:bg-sky-200 border border-sky-200' : 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white border border-white/10'
             }`}
             title={t('download_all_drum_patterns') || "Download all drum patterns"}
@@ -435,13 +435,13 @@ export const DrumPatternDisplay: React.FC<DrumPatternDisplayProps> = ({ patterns
           </button>
         </div>
         
-        <div className="flex overflow-x-auto w-full sm:w-auto no-scrollbar justify-start sm:justify-center gap-1 bg-black/5 dark:bg-white/5 p-1.5 rounded-xl">
+        <div className="flex overflow-x-auto w-full sm:w-auto no-scrollbar justify-start sm:justify-center gap-1.5 bg-black/5 dark:bg-white/5 p-1.5 rounded-xl">
           {sections.map(section => (
             <button
               key={section}
               onClick={() => setActiveSection(section)}
               className={`
-                px-4 py-2 text-xs font-black uppercase tracking-widest rounded-lg transition-all whitespace-nowrap
+                px-4 py-2.5 min-h-[40px] text-xs font-black uppercase tracking-widest rounded-lg transition-all whitespace-nowrap
                 ${activeSection === section 
                   ? `${activeColor} text-white shadow-md scale-105` 
                   : 'opacity-70 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/10'}

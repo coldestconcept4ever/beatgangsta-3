@@ -3,6 +3,7 @@ import { X, Play, Square, Download, Activity, Music, Check, Copy, Sliders, Exter
 import { BeatRecipe, AppTheme, MidiNote } from '../types';
 import { getBeats, generateMidiTrack, generateFullSongMidiTrack, generateFullSongDrumPartMidi, getFullSongArrangement } from '../utils/midiGenerator';
 import { playMidiPreview, stopMidiPreview, initAudio, resumeAudio } from '../utils/midiPlayer';
+import { unlockAudioContext } from '../utils/mobileAudio';
 
 interface MidiInspectorModalProps {
   isOpen: boolean;
@@ -256,6 +257,8 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
     }
 
     if (!activeTrack) return;
+    unlockAudioContext();
+    initAudio();
     await resumeAudio();
 
     let midiBytes: Uint8Array;
@@ -368,18 +371,18 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
   const pianoRollBeats = Math.max(16, Math.min(32, activeTrack?.totalBeats || 16));
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md">
-      <div className="relative w-full max-w-6xl max-h-[92vh] flex flex-col bg-slate-950 border border-sky-500/30 rounded-3xl shadow-2xl overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-6 bg-black/85 backdrop-blur-md">
+      <div className="relative w-full max-w-6xl max-h-[94dvh] flex flex-col bg-slate-950 border border-sky-500/30 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden text-slate-100">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-white/10 bg-slate-900/80">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400 font-black">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-5 border-b border-white/10 bg-slate-900/80">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400 font-black">
               🎹
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-black tracking-tight text-white">MIDI Inspector & Stem Visualizer</h3>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base sm:text-lg font-black tracking-tight text-white">MIDI Inspector & Stem Visualizer</h3>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   Exact Note Audit
                 </span>
@@ -389,18 +392,18 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-400 mt-0.5 truncate">
                 Song: <span className="font-bold text-slate-200">{recipe.title}</span> • {recipe.bpm} BPM • Key: <span className="font-bold text-sky-300">{recipe.recommendedScale || (recipe as any).scale || 'N/A'}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
             <a
               href="/api/last-midi?format=html"
               target="_blank"
               rel="noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition-all"
+              className="px-3 py-2 min-h-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition-all"
               title="Open full-page raw diagnostic HTML audit report"
             >
               <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
@@ -408,7 +411,8 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
             </a>
             <button
               onClick={onClose}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all"
+              aria-label="Close Inspector"
+              className="min-w-[44px] min-h-[44px] p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all flex items-center justify-center"
             >
               <X className="w-5 h-5" />
             </button>
@@ -440,7 +444,7 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
         </div>
 
         {/* Main Content Area: Piano Roll + Note Inspector */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-5 sm:space-y-6">
           {activeTrack ? (
             <>
               {/* Playback Controls & Track Summary */}
@@ -593,8 +597,8 @@ export const MidiInspectorModal: React.FC<MidiInspectorModalProps> = ({
                   </span>
                 </div>
 
-                <div className="max-h-72 overflow-y-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="max-h-72 overflow-y-auto overflow-x-auto">
+                  <table className="w-full min-w-[540px] text-left text-xs">
                     <thead className="sticky top-0 bg-slate-900/95 border-b border-white/10 text-slate-400 font-mono text-[10px] uppercase tracking-wider">
                       <tr>
                         <th className="py-2.5 px-4">#</th>

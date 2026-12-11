@@ -41,25 +41,25 @@ export const CollaborationModal: React.FC<CollaborationModalProps> = ({ session,
 
   return (
     <div className="fixed inset-0 z-[400] flex items-center justify-center p-2 sm:p-8 bg-black/80 backdrop-blur-3xl animate-in fade-in duration-500 overflow-hidden">
-      <div className="w-full max-w-7xl h-[95vh] flex flex-col bg-[#050505] rounded-[3rem] sm:rounded-[5rem] border border-white/10 shadow-[0_0_100px_rgba(0,0,0,1)] relative overflow-hidden">
+      <div className="w-full max-w-7xl h-[94dvh] max-h-[94dvh] flex flex-col bg-[#050505] rounded-3xl sm:rounded-[5rem] border border-white/10 shadow-[0_0_100px_rgba(0,0,0,1)] relative overflow-hidden">
         
         {/* Top Header */}
-        <header className="flex items-center justify-between px-8 sm:px-12 py-6 sm:py-8 border-b border-white/5 bg-black/40">
-          <div className="flex items-center gap-6">
-            <div className="flex flex-col">
-              <h2 className="text-xl sm:text-3xl font-black text-white tracking-tighter uppercase italic">
+        <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-12 py-4 sm:py-6 border-b border-white/5 bg-black/40">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="flex flex-col min-w-0">
+              <h2 className="text-lg sm:text-3xl font-black text-white tracking-tighter uppercase italic truncate">
                 {t('sync_session', { title: recipe.title })}
               </h2>
-              <p className="text-[10px] font-black uppercase tracking-[0.4em] text-orange-500">
+              <p className="text-[10px] font-black uppercase tracking-[0.25em] sm:tracking-[0.4em] text-orange-500 truncate">
                 {t('shared_by', { name: senderName })}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0 ml-auto">
             <button 
               onClick={handleNeuralSort}
               disabled={isAnalyzing}
-              className={`px-6 py-3 rounded-full font-black text-[10px] uppercase tracking-widest flex items-center gap-2 transition-all ${isAnalyzing ? 'bg-orange-500/20 text-orange-500' : 'bg-orange-500 text-white hover:scale-105 active:scale-95'}`}
+              className={`px-4 py-2.5 sm:px-6 sm:py-3 min-h-[44px] rounded-full font-black text-[10px] uppercase tracking-widest flex items-center gap-2 transition-all ${isAnalyzing ? 'bg-orange-500/20 text-orange-500' : 'bg-orange-500 text-white hover:scale-105 active:scale-95'}`}
             >
               {isAnalyzing ? (
                 <>
@@ -72,23 +72,23 @@ export const CollaborationModal: React.FC<CollaborationModalProps> = ({ session,
                 </>
               )}
             </button>
-            <button onClick={onClose} className="p-3 rounded-2xl bg-white/5 text-white hover:bg-red-500 transition-all">
+            <button onClick={onClose} aria-label="Close Collaboration" className="min-w-[44px] min-h-[44px] p-2.5 sm:p-3 rounded-2xl bg-white/5 text-white hover:bg-red-500 transition-all flex items-center justify-center">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" /></svg>
             </button>
           </div>
         </header>
 
         {/* Side-by-Side Deck */}
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
           
           {/* Left Deck: Sender's Rig */}
-          <div className="flex-1 flex flex-col border-b lg:border-b-0 lg:border-r border-white/5 overflow-hidden">
-            <div className="px-8 py-4 bg-white/5 flex items-center justify-between">
+          <div className="flex-1 flex flex-col border-b lg:border-b-0 lg:border-r border-white/5 lg:overflow-hidden">
+            <div className="px-4 sm:px-8 py-3 sm:py-4 bg-white/5 flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-white/40">{t('rig_of', { name: senderName })}</span>
               <span className="text-[10px] font-black text-white/60 uppercase">{t('plugins_found', { count: senderPlugins.length })}</span>
             </div>
             
-            <div className="flex-1 overflow-y-auto p-8 space-y-8 no-scrollbar">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-6 sm:space-y-8 no-scrollbar">
               {categorizedData ? (
                 /* Categorized View */
                 Array.isArray(categorizedData.categories) && categorizedData.categories.map((cat: any, i: number) => (

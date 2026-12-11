@@ -19,6 +19,15 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getGoogle } from "./src/lib/google.js";
 import axios from "axios";
+import {
+  createOnnxStemJob,
+  appendOnnxJobChunk,
+  startOnnxStemJobExecution,
+  getOnnxStemJob,
+  cancelAndDeleteOnnxStemJob,
+  ONNX_STEM_SOURCES,
+  type OnnxStemSourceKey,
+} from "./src/lib/serverOnnxStems.js";
 console.log("server.ts loading: imports finished.");
 
 
@@ -1313,7 +1322,7 @@ app.post("/api/upload-chunk-drive", express.raw({ type: 'application/octet-strea
           if (finalMimeType === 'audio/mp3') finalMimeType = 'audio/mpeg';
           
           const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey });
+          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
           const uploadResult = await ai.files.upload({
               file: tempFilePath,
               config: { mimeType: finalMimeType }
@@ -1530,7 +1539,7 @@ app.post("/api/upload/register-r2-for-gemini", async (req, res) => {
         if (finalMimeType === 'audio/mp3') finalMimeType = 'audio/mpeg';
 
         const { GoogleGenAI } = await import("@google/genai");
-        const ai = new GoogleGenAI({ apiKey });
+        const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
         const uploadResult = await ai.files.upload({
           file: tempFilePath,
           config: { mimeType: finalMimeType }
@@ -1654,7 +1663,7 @@ app.post("/api/upload-chunk", express.raw({ type: 'application/octet-stream', li
             const apiKey = userApiKey || process.env.GEMINI_API_KEY;
             if (apiKey) {
               const { GoogleGenAI } = await import("@google/genai");
-              const ai = new GoogleGenAI({ apiKey });
+              const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
               const fileNameInApi = 'files/' + geminiFileUri.split('/').pop();
               
               let fileState = 'PROCESSING';
@@ -1767,10 +1776,7 @@ app.post("/api/upload-chunk", express.raw({ type: 'application/octet-stream', li
           }
           
           const { GoogleGenAI } = await import("@google/genai");
-          const ai = new GoogleGenAI({ apiKey });
-          
-          // Log the API key prefix for debugging (safely)
-          console.log(`Using API key starting with: ${apiKey.substring(0, 8)}...`);
+          const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
 
           const uploadResult = await ai.files.upload({
               file: tempFilePath,
@@ -2841,6 +2847,173 @@ if (process.env.NODE_ENV !== 'production') {
     }
   });
 
+  app.post("/api/auth/google/client-session", async (req, res) => {
+    try {
+      const { accessToken, idToken } = req.body || {};
+      if (!accessToken && !idToken) {
+        return res.status(400).json({ error: "Access token or ID token is required." });
+      }
+
+      let userInfo: { id: string; email: string; name: string; picture: string } | null = null;
+
+      // 1. Verify via Google OAuth2 userinfo when accessToken is available
+      if (accessToken) {
+        try {
+          const userInfoRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          if (userInfoRes.ok) {
+            const data = await userInfoRes.json();
+            if (data?.id && data?.email) {
+              userInfo = {
+                id: String(data.id),
+                email: String(data.email),
+                name: String(data.name || data.email),
+                picture: String(data.picture || "")
+              };
+            }
+          }
+        } catch (err) {
+          console.warn("[AUTH] Google userinfo verification failed, falling back to Firebase ID token lookup:", err);
+        }
+      }
+
+      // 2. Verify via Firebase Identity Toolkit when idToken is provided
+      if (!userInfo && idToken) {
+        let firebaseApiKey = "";
+        try {
+          const cfgPath = path.resolve(__dirname, "firebase-applet-config.json");
+          if (fs.existsSync(cfgPath)) {
+            const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+            firebaseApiKey = String(cfg?.apiKey || "").trim();
+          }
+        } catch {}
+
+        if (firebaseApiKey) {
+          const lookupRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken })
+          });
+          if (lookupRes.ok) {
+            const lookupData = await lookupRes.json();
+            const fbUser = lookupData?.users?.[0];
+            if (fbUser?.email) {
+              const googleProvider = Array.isArray(fbUser.providerUserInfo)
+                ? fbUser.providerUserInfo.find((p: any) => p.providerId === "google.com")
+                : null;
+              userInfo = {
+                id: String(googleProvider?.rawId || fbUser.localId),
+                email: String(fbUser.email),
+                name: String(fbUser.displayName || fbUser.email),
+                picture: String(fbUser.photoUrl || "")
+              };
+            }
+          }
+        }
+      }
+
+      if (!userInfo || !userInfo.email) {
+        return res.status(401).json({ error: "Failed to verify Google or Firebase credentials." });
+      }
+
+      await initDb();
+      const db = getDb();
+
+      // Match existing non-placeholder account by email first so credits/library stay unified
+      const existingByEmail = await db.execute({
+        sql: `SELECT uid FROM users WHERE LOWER(email) = LOWER(?) AND uid NOT LIKE 'placeholder:%' LIMIT 1`,
+        args: [userInfo.email]
+      });
+      const canonicalUid = existingByEmail.rows.length > 0
+        ? String(existingByEmail.rows[0].uid)
+        : userInfo.id;
+
+      // Placeholder credit merger
+      const placeholderResult = await db.execute({
+        sql: `SELECT uid, credits FROM users WHERE LOWER(email) = LOWER(?) AND uid LIKE 'placeholder:%'`,
+        args: [userInfo.email]
+      });
+
+      if (placeholderResult.rows.length > 0) {
+        const placeholder = placeholderResult.rows[0];
+        const creditsToCarry = Number(placeholder.credits ?? 0);
+        await db.execute({ sql: `DELETE FROM users WHERE uid = ?`, args: [placeholder.uid as string] });
+        await db.execute({
+          sql: `INSERT INTO users (uid, email, name, photo, credits) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(uid) DO UPDATE SET email = ?, name = ?, photo = ?, credits = credits + ?`,
+          args: [canonicalUid, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry]
+        });
+      } else {
+        await db.execute({
+          sql: `INSERT INTO users (uid, email, name, photo) VALUES (?, ?, ?, ?)
+                ON CONFLICT(uid) DO UPDATE SET email = ?, name = ?, photo = ?`,
+          args: [canonicalUid, userInfo.email, userInfo.name, userInfo.picture, userInfo.email, userInfo.name, userInfo.picture]
+        });
+      }
+
+      // Promo check
+      const promoCheck = await db.execute({
+        sql: `SELECT promo_bonus_received FROM users WHERE uid = ?`,
+        args: [canonicalUid]
+      });
+      const promoBonusReceived = promoCheck.rows[0]?.promo_bonus_received === 1 || promoCheck.rows[0]?.promo_bonus_received === true;
+
+      let justReceivedPromo = false;
+      if (!promoBonusReceived) {
+        const promoCountResult = await db.execute({
+          sql: `SELECT COUNT(*) as count FROM users WHERE promo_bonus_received = TRUE OR promo_bonus_received = 1`
+        });
+        const promoCount = promoCountResult.rows[0]?.count || 0;
+        if (Number(promoCount) < 10) {
+          await db.execute({
+            sql: `UPDATE users SET credits = credits + 500, promo_bonus_received = TRUE WHERE uid = ?`,
+            args: [canonicalUid]
+          });
+          justReceivedPromo = true;
+          await db.execute({
+            sql: `INSERT INTO purchases (id, uid, provider, amount_fiat, currency, pay_currency, credits_awarded, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            args: [`promo_${Date.now()}`, canonicalUid, 'promo', 0, 'USD', 'USD', 500, 'finished']
+          });
+        }
+      }
+
+      const userResult = await db.execute({
+        sql: `SELECT terms_accepted, credits, role, purchased_stem_slots FROM users WHERE uid = ?`,
+        args: [canonicalUid]
+      });
+
+      const dbUser = userResult.rows[0];
+      const sessionUser = {
+        uid: canonicalUid,
+        email: userInfo.email,
+        name: userInfo.name,
+        photo: userInfo.picture,
+        termsAccepted: dbUser?.terms_accepted === 1,
+        credits: Number(dbUser?.credits ?? 0),
+        role: (dbUser?.role as string) ?? 'user',
+        purchasedStemSlots: Number(dbUser?.purchased_stem_slots ?? 0),
+        justReceivedPromo
+      };
+
+      if (req.session) {
+        req.session.user = sessionUser;
+        if (accessToken) {
+          req.session.tokens = {
+            access_token: accessToken,
+            token_type: 'Bearer',
+            expiry_date: Date.now() + (55 * 60 * 1000)
+          };
+        }
+      }
+
+      return res.json({ success: true, user: sessionUser });
+    } catch (err: any) {
+      console.error("[AUTH] Client session sync error:", err);
+      return res.status(500).json({ error: err.message || "Failed to initialize session" });
+    }
+  });
+
   app.post("/api/auth/sync", async (req, res) => {
     const { syncToken } = req.body;
     if (!syncToken) {
@@ -2925,6 +3098,14 @@ if (process.env.NODE_ENV !== 'production') {
 
     if (!req.session || !req.session.tokens) {
       return res.status(401).json({ authenticated: false, error: "No active Google OAuth session" });
+    }
+
+    if (!req.session.tokens.refresh_token && req.session.tokens.access_token) {
+      return res.json({
+        authenticated: true,
+        accessToken: req.session.tokens.access_token,
+        email: req.session.user?.email || null
+      });
     }
 
     try {
@@ -4852,7 +5033,12 @@ if (process.env.NODE_ENV !== 'production') {
     try {
       const { GoogleGenAI } = await import("@google/genai");
       const genAI = new GoogleGenAI({ 
-        apiKey
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build'
+          }
+        }
       });
       
       let responseData: any;
@@ -4947,10 +5133,11 @@ if (process.env.NODE_ENV !== 'production') {
 
         const effectiveModel = model && !model.includes("gemini-2.5") && !model.includes("gemini-1.5") ? model : "gemini-3.1-pro-preview";
 
-        const fallbackModels = [effectiveModel, "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-flash-latest"].filter((m, i, arr) => arr.indexOf(m) === i);
+        const fallbackModels = [effectiveModel, "gemini-3.1-pro-preview", "gemini-4-hydrogen"].filter((m, i, arr) => arr.indexOf(m) === i);
 
         let response: any = null;
         let lastError: any = null;
+        let stopFallbacks = false;
 
         for (const modelToTry of fallbackModels) {
           let attempt = 0;
@@ -4968,6 +5155,20 @@ if (process.env.NODE_ENV !== 'production') {
               lastError = err;
               const errMessage = (err?.message || String(err)).toLowerCase();
               const errCode = err?.code || err?.status || err?.statusCode;
+              const isFatalNonRetryable =
+                errMessage.includes("api_key_invalid") ||
+                errMessage.includes("api key not valid") ||
+                errMessage.includes("permission_denied") ||
+                errMessage.includes("exceeds the model") ||
+                errMessage.includes("maximum number of tokens") ||
+                errMessage.includes("token count") ||
+                errCode === 401 ||
+                errCode === 403;
+              if (isFatalNonRetryable) {
+                console.warn(`[GEMINI API] Non-retryable error on ${modelToTry} (${errCode || 'fatal'}): aborting fallbacks.`);
+                stopFallbacks = true;
+                break;
+              }
               const isHighDemand = 
                 errMessage.includes("high demand") || 
                 errMessage.includes("503") || 
@@ -4987,7 +5188,7 @@ if (process.env.NODE_ENV !== 'production') {
               }
             }
           }
-          if (response) break;
+          if (response || stopFallbacks) break;
         }
 
         if (!response) {
@@ -5210,12 +5411,17 @@ if (process.env.NODE_ENV !== 'production') {
 
   app.post("/api/verify-turnstile", async (req, res) => {
     const token = req.body["cf-turnstile-response"];
-    const host = req.headers.host || "";
+    const host = (req.headers.host || "").toLowerCase();
+    const forwardedHost = ((req.headers["x-forwarded-host"] as string) || "").toLowerCase();
+    const originOrReferer = ((req.headers.origin as string) || (req.headers.referer as string) || "").toLowerCase();
     const isDevOrPreview = 
-      host.includes("localhost") || 
-      host.includes("127.0.0.1") || 
-      host.endsWith(".run.app") || 
-      host.includes("webcontainer");
+      [host, forwardedHost, originOrReferer].some((val) =>
+        val.includes("localhost") || 
+        val.includes("127.0.0.1") || 
+        val.includes(".run.app") || 
+        val.includes(".googleusercontent.com") ||
+        val.includes("webcontainer")
+      );
 
     let secretKey = process.env.TURNSTILE_SECRET_KEY;
 
@@ -5223,7 +5429,7 @@ if (process.env.NODE_ENV !== 'production') {
       return res.status(400).json({ error: "Token is required" });
     }
 
-    if (isDevOrPreview || token === "10000000-aaaa-bbbb-cccc-000000000001" || !secretKey) {
+    if (isDevOrPreview || !secretKey) {
       console.log("[TURNSTILE] Using testing/bypass secret key for development or preview environment.");
       secretKey = "1x0000000000000000000000000000000AA";
     }
@@ -5949,6 +6155,105 @@ Respond with RAW JSON ONLY. No markdown, no backticks.`;
       rateLimited: isRateLimit
     });
   }
+});
+
+// ============================================================================
+// Mobile & Cloud Real HTDemucs 6-Stem ONNX Separation API (onnxruntime-node)
+// ============================================================================
+app.post("/api/stems/onnx-job/start", (req, res) => {
+  try {
+    const { totalSamples, inputScale } = req.body || {};
+    const job = createOnnxStemJob(Number(totalSamples), Number(inputScale || 1));
+    res.json({
+      jobId: job.id,
+      totalSamples: job.totalSamples,
+      totalSegments: job.totalSegments,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to initialize ONNX stem job." });
+  }
+});
+
+app.post(
+  "/api/stems/onnx-job/:id/chunk",
+  express.raw({ type: "application/octet-stream", limit: "16mb" }),
+  (req, res) => {
+    try {
+      const offsetSample = Number(req.query.offsetSample || 0);
+      if (!Buffer.isBuffer(req.body)) {
+        return res.status(400).json({ error: "Expected binary PCM16 chunk body." });
+      }
+      appendOnnxJobChunk(req.params.id, offsetSample, req.body);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to append audio chunk." });
+    }
+  }
+);
+
+app.post("/api/stems/onnx-job/:id/run", (req, res) => {
+  try {
+    const job = startOnnxStemJobExecution(req.params.id);
+    res.json({
+      jobId: job.id,
+      status: job.status,
+      pct: job.pct,
+      label: job.label,
+      totalSegments: job.totalSegments,
+    });
+  } catch (err: any) {
+    res.status(404).json({ error: err?.message || "Stem job not found." });
+  }
+});
+
+app.get("/api/stems/onnx-job/:id/status", (req, res) => {
+  const job = getOnnxStemJob(req.params.id);
+  if (!job) {
+    return res.status(404).json({ error: "Stem job not found or expired." });
+  }
+  res.json({
+    jobId: job.id,
+    status: job.status,
+    pct: job.pct,
+    label: job.label,
+    currentSegment: job.currentSegment,
+    totalSegments: job.totalSegments,
+    error: job.error,
+  });
+});
+
+app.get("/api/stems/onnx-job/:id/stem/:stemKey", (req, res) => {
+  const job = getOnnxStemJob(req.params.id);
+  if (!job) {
+    return res.status(404).json({ error: "Stem job not found or expired." });
+  }
+  if (job.status !== "done" || !job.stems) {
+    return res.status(409).json({ error: `Job is not complete (status: ${job.status}).` });
+  }
+  const stemKey = req.params.stemKey as OnnxStemSourceKey;
+  if (!ONNX_STEM_SOURCES.includes(stemKey)) {
+    return res.status(400).json({ error: `Unknown stem key: ${stemKey}` });
+  }
+
+  const stemData = job.stems[stemKey];
+  const startSample = Math.max(0, Number(req.query.startSample || 0));
+  const maxChunkSamples = 4000000; // <= 16 MB per HTTP GET response (4 bytes per stereo Int16 frame)
+  const requestedSamples = Number(req.query.sampleCount || maxChunkSamples);
+  const count = Math.max(0, Math.min(maxChunkSamples, requestedSamples, job.totalSamples - startSample));
+
+  const slice = stemData.pcmInterleaved.subarray(startSample * 2, (startSample + count) * 2);
+  const buf = Buffer.from(slice.buffer, slice.byteOffset, slice.byteLength);
+
+  res.setHeader("Content-Type", "application/octet-stream");
+  res.setHeader("X-Stem-Scale", String(stemData.scale));
+  res.setHeader("X-Total-Samples", String(job.totalSamples));
+  res.setHeader("Cache-Control", "no-store");
+  res.send(buf);
+});
+
+app.delete("/api/stems/onnx-job/:id", (req, res) => {
+  cancelAndDeleteOnnxStemJob(req.params.id);
+  res.json({ ok: true });
 });
 
 // Catch-all for undefined API routes

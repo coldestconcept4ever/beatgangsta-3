@@ -203,18 +203,18 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
   const highlightClass = theme === 'coldest' ? 'bg-sky-500 text-white' : theme === 'crazy-bird' ? 'bg-red-500 text-white' : theme === 'chef-mode' ? 'bg-orange-500 text-white' : theme === 'hustle-time' ? 'bg-yellow-500 text-emerald-950' : 'bg-emerald-500 text-white';
 
   return (
-    <div className="fixed inset-0 z-[500] flex items-center justify-center p-4 sm:p-6 bg-black/80 backdrop-blur-3xl animate-in fade-in zoom-in duration-500">
-      <div className={`w-full max-w-2xl h-[70vh] flex flex-col rounded-[3rem] border shadow-2xl overflow-hidden ${themeClasses}`}>
+    <div className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-6 bg-black/80 backdrop-blur-3xl animate-in fade-in zoom-in duration-500">
+      <div className={`w-full max-w-2xl h-[86dvh] sm:h-[70vh] max-h-[92dvh] flex flex-col rounded-3xl sm:rounded-[3rem] border shadow-2xl overflow-hidden ${themeClasses}`}>
         
         {/* Header */}
-        <div className="p-6 sm:p-8 border-b border-white/10 flex items-center justify-between bg-black/20">
-          <div className="flex items-center gap-2 sm:gap-4">
+        <div className="p-4 sm:p-8 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 bg-black/20">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             {level !== 'type' && (
-              <button onClick={handleBack} className="p-1 sm:p-2 rounded-full hover:bg-white/10 transition-colors">
+              <button onClick={handleBack} aria-label="Back" className="min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-white/10 transition-colors flex items-center justify-center shrink-0">
                 <ChevronLeft size={20} />
               </button>
             )}
-            <h2 className="text-sm sm:text-xl font-black uppercase tracking-tight sm:tracking-widest">
+            <h2 className="text-sm sm:text-xl font-black uppercase tracking-tight sm:tracking-widest truncate">
               {level === 'type' ? t('equipment') : 
                level === 'category' ? t('categories', { type: selectedType === 'instruments' ? t('add_instruments').replace(t('add_instruments').split(' ')[0] + ' ', '') : t('add_hardware').replace(t('add_hardware').split(' ')[0] + ' ', '') }) :
                level === 'brand' ? t('brands', { category: selectedCategory }) :
@@ -222,16 +222,16 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                t('models', { brand: selectedBrand })}
             </h2>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-2 ml-auto">
             {level === 'type' && (
-              <button onClick={onClose} className="px-6 py-2 rounded-full font-bold bg-white/10 hover:bg-white/20 transition-all text-sm">
+              <button onClick={onClose} className="px-4 py-2 min-h-[44px] rounded-full font-bold bg-white/10 hover:bg-white/20 transition-all text-xs sm:text-sm">
                 {t('cancel')}
               </button>
             )}
             <button 
               onClick={handleSave} 
               disabled={isLoading}
-              className={`px-6 py-2 rounded-full font-black text-sm transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-white text-black' : 'bg-white text-black'}`}
+              className={`px-4 sm:px-6 py-2 min-h-[44px] rounded-full font-black text-xs sm:text-sm transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-white text-black' : 'bg-white text-black'}`}
             >
               {isLoading ? t('saving') : t('save_and_continue')}
             </button>
@@ -264,10 +264,10 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                       handleSelect(idx);
                     }
                   }}
-                  className={`px-8 py-4 flex flex-col cursor-pointer transition-all duration-200 ${activeIndex === idx ? `${highlightClass} scale-[1.02] shadow-lg z-10 relative` : 'hover:bg-white/5 opacity-70 hover:opacity-100'}`}>
-                  <div className="flex items-center justify-between">
-                    <div className="flex flex-col">
-                      <span className={`text-lg font-bold ${activeIndex === idx ? 'text-white' : ''}`}>{item}</span>
+                  className={`px-4 sm:px-8 py-4 flex flex-col cursor-pointer transition-all duration-200 ${activeIndex === idx ? `${highlightClass} scale-[1.01] sm:scale-[1.02] shadow-lg z-10 relative` : 'hover:bg-white/5 opacity-70 hover:opacity-100'}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-col min-w-0">
+                      <span className={`text-base sm:text-lg font-bold break-words ${activeIndex === idx ? 'text-white' : ''}`}>{item}</span>
                       {level === 'model' && isSelectedModel && (
                         <div className="flex flex-col gap-1 mt-1">
                           {pedalChainMap[fullItemName] && pedalChainMap[fullItemName].length > 0 && (
@@ -284,10 +284,10 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                       )}
                     </div>
                     {level !== 'model' && level !== 'pedal_selection' && level !== 'amp_selection' && (
-                      <ChevronRight size={20} className={activeIndex === idx ? 'text-white' : 'opacity-50'} />
+                      <ChevronRight size={20} className={`shrink-0 ${activeIndex === idx ? 'text-white' : 'opacity-50'}`} />
                     )}
                     {(level === 'model' || level === 'pedal_selection' || level === 'amp_selection') && (
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                         {level === 'model' && isSelectedModel && (
                           <>
                             <button
@@ -297,7 +297,7 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                                 setLevel('pedal_selection');
                                 setActiveIndex(0);
                               }}
-                              className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-widest transition-all"
+                              className="px-3 py-1.5 min-h-[36px] rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-widest transition-all"
                             >
                               Add Pedal
                             </button>
@@ -308,7 +308,7 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                                 setLevel('amp_selection');
                                 setActiveIndex(0);
                               }}
-                              className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-widest transition-all"
+                              className="px-3 py-1.5 min-h-[36px] rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-black uppercase tracking-widest transition-all"
                             >
                               Add Amp
                             </button>
@@ -335,7 +335,8 @@ export const AnalogEquipmentModal: React.FC<AnalogEquipmentModalProps> = ({ isOp
                             setActiveIndex(idx);
                             setExpandedItem(item);
                           }}
-                          className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${isSelectedModel ? 'bg-white/90 text-black' : 'bg-white/20 hover:bg-white/40'}`}>
+                          aria-label={isSelectedModel ? `Deselect ${item}` : `Select ${item}`}
+                          className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${isSelectedModel ? 'bg-white/90 text-black' : 'bg-white/20 hover:bg-white/40'}`}>
                           {isSelectedModel && <Check size={16} />}
                         </button>
                       </div>

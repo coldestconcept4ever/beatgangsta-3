@@ -11,8 +11,10 @@ import { repairStemArtifacts, RepairStemType } from './stemArtifactRepair';
 import {
   InferenceEngine,
   NeuralSixStemResult,
+  OnnxExecutionMode,
   runNeuralSixStemSeparation,
 } from './stemInference';
+import { getSharedAudioContext, requiresCloudOnnxOffload } from './mobileAudio';
 
 export type StemKey =
   | 'kick'
@@ -67,6 +69,7 @@ export interface StemDetectionInfo {
 export type SeparationEngineUsed =
   | 'neural-webgpu'
   | 'neural-wasm'
+  | 'neural-cloud-onnx'
   | 'dsp-stft'
   | 'dsp-stft-fallback';
 
@@ -140,7 +143,8 @@ export async function splitAudioBufferIntoStems(
   audioBuffer: AudioBuffer,
   onProgress?: (progress: number, label: string) => void,
   isDeepMode: boolean = true,
-  onRegisterCancel?: (cancelFn: () => void) => void
+  onRegisterCancel?: (cancelFn: () => void) => void,
+  onnxMode: OnnxExecutionMode = 'auto'
 ): Promise<IsolatedStems> {
   let sampleRate = audioBuffer.sampleRate;
   const numChannels = audioBuffer.numberOfChannels;
@@ -150,7 +154,10 @@ export async function splitAudioBufferIntoStems(
   let engineUsed: SeparationEngineUsed = 'dsp-stft';
   let fallbackReason: string | undefined;
 
-  if (isDeepMode && typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+  const canRunNeuralOnnx =
+    typeof Worker !== 'undefined' || onnxMode === 'cloud' || requiresCloudOnnxOffload();
+
+  if (isDeepMode && typeof window !== 'undefined' && canRunNeuralOnnx) {
     try {
       onProgress?.(4, 'Resampling mix cleanly to 44.1 kHz studio standard for HTDemucs 6-Stem...');
       await yieldToUI();
@@ -158,11 +165,16 @@ export async function splitAudioBufferIntoStems(
       sampleRate = resampled.sampleRate;
       length = resampled.left.length;
 
-      const job = runNeuralSixStemSeparation(resampled.left, resampled.right, onProgress);
+      const job = runNeuralSixStemSeparation(resampled.left, resampled.right, onProgress, onnxMode);
       onRegisterCancel?.(job.terminate);
       const neural = await job.promise;
 
-      engineUsed = neural.backend === 'webgpu' ? 'neural-webgpu' : 'neural-wasm';
+      engineUsed =
+        neural.backend === 'cloud-onnx'
+          ? 'neural-cloud-onnx'
+          : neural.backend === 'webgpu'
+            ? 'neural-webgpu'
+            : 'neural-wasm';
       onProgress?.(85, 'Refining Neural Stems into Drums, Synth Leads, Pads & Guitars...');
       await yieldToUI();
 
@@ -207,11 +219,7 @@ export async function splitAudioBufferIntoStems(
   }
 
   const bufferFactoryCtx =
-    typeof window !== 'undefined'
-      ? (window as any).__stemBufferFactoryCtx ||
-        ((window as any).__stemBufferFactoryCtx = new (window.AudioContext ||
-          (window as any).webkitAudioContext)())
-      : null;
+    typeof window !== 'undefined' ? getSharedAudioContext() : null;
 
   function createMonoBuffer(data: Float32Array): AudioBuffer {
     if (bufferFactoryCtx?.createBuffer) {

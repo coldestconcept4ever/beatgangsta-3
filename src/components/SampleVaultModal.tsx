@@ -40,6 +40,7 @@ import {
   ZoomOut,
   Pause
 } from 'lucide-react';
+import { unlockAudioContext } from '../utils/mobileAudio';
 import { AppTheme, SampleVaultItem, DrumOneShotCategory, VSTPlugin, Hardware } from '../types';
 import { USER_GEAR_PRESET_PLUGINS } from '../data/userGearSeed';
 import { 
@@ -1184,6 +1185,7 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
   const [isVolumeOpen, setIsVolumeOpen] = useState<boolean>(false);
   const [auditionVolume, setAuditionVolume] = useState<number>(0.85);
   const [sidebarTab, setSidebarTab] = useState<'samples' | 'folders'>('samples');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [folderToggles, setFolderToggles] = useState<Record<string, boolean>>({
     'local_all': true,
     'waves_factory': true,
@@ -1325,13 +1327,8 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
       return;
     }
 
-    if (!webAudioCtxRef.current || webAudioCtxRef.current.state === 'closed') {
-      webAudioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-    }
-    const ctx = webAudioCtxRef.current;
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
+    const ctx = unlockAudioContext();
+    webAudioCtxRef.current = ctx;
 
     const slotList = getKitSlotList(matchedKit.slots);
 
@@ -2128,13 +2125,8 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
 
     try {
       // 0. Ensure Web Audio Context is initialized and resumed synchronously within user gesture
-      if (!webAudioCtxRef.current || webAudioCtxRef.current.state === 'closed') {
-        webAudioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = webAudioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
+      const ctx = unlockAudioContext();
+      webAudioCtxRef.current = ctx;
 
       // Helper: High-fidelity Web Audio DSP Synthesizer
       // Produces an acoustic, audible one-shot customized to the sample's category, pitch, punch, and envelope
@@ -2382,13 +2374,8 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
     }
 
     try {
-      if (!webAudioCtxRef.current || webAudioCtxRef.current.state === 'closed') {
-        webAudioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = webAudioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        await ctx.resume();
-      }
+      const ctx = unlockAudioContext();
+      webAudioCtxRef.current = ctx;
 
       const decodeUrlToBuffer = async (url?: string): Promise<AudioBuffer | null> => {
         if (!url) return null;
@@ -2652,25 +2639,25 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
   return (
     <div 
-      className={`fixed inset-0 z-[220] flex items-center justify-center p-2 sm:p-6 ${currentTheme.overlay} animate-in fade-in duration-300`}
+      className={`fixed inset-0 z-[220] flex items-center justify-center p-1.5 sm:p-6 ${currentTheme.overlay} animate-in fade-in duration-300`}
       onClick={onClose}
     >
       <div 
-        className={`w-full max-w-7xl h-[95vh] flex flex-col rounded-[2.5rem] sm:rounded-[3rem] border ${currentTheme.container} overflow-hidden relative font-sans select-none shadow-2xl transition-all duration-300`}
+        className={`w-full max-w-7xl h-[94dvh] max-h-[94dvh] flex flex-col rounded-3xl sm:rounded-[3rem] border ${currentTheme.container} overflow-hidden relative font-sans select-none shadow-2xl transition-all duration-300`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* WAVES COSMOS TOP HEADER BAR (Matching user screenshot) */}
-        <div className={`px-5 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${currentTheme.headerBg}`}>
+        {/* WAVES COSMOS TOP HEADER BAR */}
+        <div className={`px-3 sm:px-5 py-2.5 sm:py-3 border-b flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 ${currentTheme.headerBg}`}>
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <div 
               className="flex items-center gap-1.5 cursor-pointer group"
               onClick={() => setActiveTab('vault')}
             >
-              <span className={`text-xl font-black tracking-widest flex items-center ${currentTheme.titleGradient}`}>
+              <span className={`text-base sm:text-xl font-black tracking-widest flex items-center ${currentTheme.titleGradient}`}>
                 C
-                <span className={`inline-flex items-center justify-center w-5 h-5 mx-0.5 rounded-full ${currentTheme.discBg}`}>
-                  <Disc className="w-3.5 h-3.5 animate-spin-slow" />
+                <span className={`inline-flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 mx-0.5 rounded-full ${currentTheme.discBg}`}>
+                  <Disc className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin-slow" />
                 </span>
                 SMOS
               </span>
@@ -2680,64 +2667,64 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             </div>
           </div>
 
-          {/* Integrated Search Bar + 3 Quick Filter Icon Buttons (Loops, One-Shots, Favorites) */}
-          <div className="flex items-center gap-2 flex-1 max-w-xl mx-2">
-            <div className="relative flex-1">
+          {/* Integrated Search Bar + 3 Quick Filter Icon Buttons */}
+          <div className="order-3 sm:order-2 flex items-center gap-2 w-full sm:w-auto sm:flex-1 sm:max-w-xl sm:mx-2">
+            <div className="relative flex-1 min-w-0">
               <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${currentTheme.searchClearBtn}`} />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by instrument, tag, BPM, key, sound character..."
-                className={`w-full pl-9 pr-3 py-1.5 rounded-full text-xs focus:outline-none transition-all ${currentTheme.searchInput}`}
+                placeholder="Search instrument, tag, BPM, key..."
+                className={`w-full pl-9 pr-7 py-2 sm:py-1.5 rounded-full text-xs focus:outline-none transition-all ${currentTheme.searchInput}`}
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className={`absolute right-3 top-1/2 -translate-y-1/2 text-xs ${currentTheme.searchClearBtn}`}
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 text-xs p-1 ${currentTheme.searchClearBtn}`}
                 >
                   ✕
                 </button>
               )}
             </div>
 
-            {/* Quick Filter Buttons (Exact 3 circle buttons from Waves COSMOS screenshot) */}
-            <div className="flex items-center gap-1.5">
-              {/* 1. Loop Filter Button (🔄) */}
+            {/* Quick Filter Buttons */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* 1. Loop Filter Button */}
               <button
                 onClick={() => {
                   setFilterLoopOnly(prev => !prev);
                   if (!filterLoopOnly) setFilterOneShotOnly(false);
                 }}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
+                className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-all ${
                   filterLoopOnly ? currentTheme.quickFilterActive : currentTheme.quickFilterInactive
                 }`}
-                title="Filter Loops Only (🔄)"
+                title="Filter Loops Only"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
 
-              {/* 2. One-Shot Filter Button (➔) */}
+              {/* 2. One-Shot Filter Button */}
               <button
                 onClick={() => {
                   setFilterOneShotOnly(prev => !prev);
                   if (!filterOneShotOnly) setFilterLoopOnly(false);
                 }}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
+                className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-all ${
                   filterOneShotOnly ? currentTheme.quickFilterActive : currentTheme.quickFilterInactive
                 }`}
-                title="Filter One-Shots Only (➔)"
+                title="Filter One-Shots Only"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
 
-              {/* 3. Favorites Filter Button (⭐) */}
+              {/* 3. Favorites Filter Button */}
               <button
                 onClick={() => setFilterFavoriteOnly(prev => !prev)}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
+                className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-all ${
                   filterFavoriteOnly ? currentTheme.quickFilterActive : currentTheme.quickFilterInactive
                 }`}
-                title="Filter Favorites (⭐)"
+                title="Filter Favorites"
               >
                 <Star className={`w-3.5 h-3.5 ${filterFavoriteOnly ? 'fill-current' : ''}`} />
               </button>
@@ -2745,12 +2732,12 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
           </div>
 
           {/* Right Tools & Mode Switches */}
-          <div className="flex items-center gap-2">
+          <div className="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2">
             {/* Volume Icon with Popover Slider */}
             <div className="relative">
               <button
                 onClick={() => setIsVolumeOpen(!isVolumeOpen)}
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${currentTheme.quickFilterInactive}`}
+                className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-all ${currentTheme.quickFilterInactive}`}
                 title="Audition Volume"
               >
                 {auditionVolume > 0 ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
@@ -2779,7 +2766,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   handleTriggerMatch();
                 }
               }}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
                 activeTab === 'song-matcher' ? currentTheme.toolBtnMatchActive : currentTheme.toolBtnMatchInactive
               }`}
               title="Open AI Song Beat Kit Matcher & Live 16-Step Sequencer"
@@ -2791,7 +2778,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* AI Layer Stacker Switch */}
             <button
               onClick={() => setActiveTab(activeTab === 'pairing' ? 'vault' : 'pairing')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
                 activeTab === 'pairing' ? currentTheme.toolBtnActive : currentTheme.toolBtnInactive
               }`}
               title="Dual Sample Layering & Acoustic Stacking Engine"
@@ -2803,7 +2790,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* Drive Mover Switch */}
             <button
               onClick={() => setActiveTab(activeTab === 'drive-import' ? 'vault' : 'drive-import')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
                 activeTab === 'drive-import' ? currentTheme.toolBtnActive : currentTheme.toolBtnInactive
               }`}
               title="Scan and Move One-Shots from Google Drive"
@@ -2815,7 +2802,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* Single Copy Vault & Gear Rack Driver Link for Chat */}
             <button
               onClick={handleCopyVaultDriverLink}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${currentTheme.toolBtnCopyLink}`}
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${currentTheme.toolBtnCopyLink}`}
               title="Copy single Studio Driver Link (Sample Vault + Gear Rack) for AI Assistant chat prompt"
             >
               <Copy className="w-3.5 h-3.5 fill-current" />
@@ -2826,7 +2813,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {pendingAiCount > 0 ? (
               <button
                 onClick={isAutoEnrichingAi ? handlePauseAiEnrichment : handleAutoEnrichWithAi}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 sm:py-1.5 rounded-full text-xs font-bold transition-all border shadow-md active:scale-95 ${
                   isAutoEnrichingAi ? currentTheme.toolBtnEnrichActive : currentTheme.toolBtnEnrichInactive
                 }`}
                 title={isAutoEnrichingAi ? "Pause AI Enrichment" : `Batch enrich samples with Gemini AI (saves 95% tokens) • ${pendingAiCount} pending`}
@@ -2834,7 +2821,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                 {isAutoEnrichingAi ? (
                   <>
                     <Pause className="w-3.5 h-3.5" />
-                    <span>Enriching ({aiEnrichProgress.current}/{aiEnrichProgress.total})</span>
+                    <span className="hidden sm:inline">Enriching ({aiEnrichProgress.current}/{aiEnrichProgress.total})</span>
                   </>
                 ) : (
                   <>
@@ -2861,7 +2848,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* Close Button */}
             <button
               onClick={onClose}
-              className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
+              className={`min-w-[40px] min-h-[40px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-full border flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${currentTheme.closeBtn}`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -2899,10 +2886,21 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
           )}
         </div>
 
-        {/* SUB-BAR 2: DROPDOWNS & VIEW MODE SWITCHER (Matching Waves COSMOS screenshot) */}
-        <div className={`px-5 py-2 border-b flex items-center justify-between gap-4 shrink-0 ${currentTheme.subBarBg}`}>
+        {/* SUB-BAR 2: DROPDOWNS & VIEW MODE SWITCHER */}
+        <div className={`px-3 sm:px-5 py-2 border-b flex flex-wrap items-center justify-between gap-2 sm:gap-4 shrink-0 ${currentTheme.subBarBg}`}>
           {/* Dropdown Filters on Left */}
-          <div className="flex items-center gap-4 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-semibold">
+            {activeTab === 'vault' && (
+              <button
+                onClick={() => setIsMobileSidebarOpen(prev => !prev)}
+                className={`md:hidden flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all ${
+                  isMobileSidebarOpen ? currentTheme.quickFilterActive : currentTheme.quickFilterInactive
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5" />
+                <span>Folders</span>
+              </button>
+            )}
             {/* 1. Instruments Dropdown */}
             <div className="relative">
               <button
@@ -3033,7 +3031,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* 1. Waveform Grid View (4 square tiles) */}
             <button
               onClick={() => setCosmosViewMode('grid')}
-              className={`p-1.5 rounded-full border transition-all ${
+              className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-full border flex items-center justify-center transition-all ${
                 cosmosViewMode === 'grid' ? currentTheme.viewModeActive : currentTheme.viewModeInactive
               }`}
               title="Waveform Card Grid View"
@@ -3041,10 +3039,10 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
               <Grid className="w-4 h-4" />
             </button>
 
-            {/* 2. List View (Stacked horizontal lines - Active in screenshot) */}
+            {/* 2. List View (Stacked horizontal lines) */}
             <button
               onClick={() => setCosmosViewMode('list')}
-              className={`p-1.5 rounded-full border transition-all ${
+              className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-full border flex items-center justify-center transition-all ${
                 cosmosViewMode === 'list' ? currentTheme.viewModeActive : currentTheme.viewModeInactive
               }`}
               title="Database List View"
@@ -3055,7 +3053,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
             {/* 3. Cosmos Galaxy View (Orbital rings / Atom) */}
             <button
               onClick={() => setCosmosViewMode('map')}
-              className={`p-1.5 rounded-full border transition-all ${
+              className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-full border flex items-center justify-center transition-all ${
                 cosmosViewMode === 'map' ? currentTheme.viewModeActive : currentTheme.viewModeInactive
               }`}
               title="Cosmos Galaxy 2D Map"
@@ -3067,29 +3065,35 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
         {/* NOTIFICATION BANNERS */}
         {errorMessage && (
-          <div className="mx-5 mt-2 p-2.5 rounded-xl bg-red-950/80 border border-red-500/50 text-red-200 text-xs flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="mx-3 sm:mx-5 mt-2 p-2.5 rounded-xl bg-red-950/80 border border-red-500/50 text-red-200 text-xs flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-              <span className="font-mono">{errorMessage}</span>
+              <span className="font-mono break-words">{errorMessage}</span>
             </div>
-            <button onClick={() => setErrorMessage(null)} className="p-1 text-red-400 hover:text-white">✕</button>
+            <button onClick={() => setErrorMessage(null)} className="p-1.5 text-red-400 hover:text-white shrink-0">✕</button>
           </div>
         )}
         {successNotice && (
-          <div className="mx-5 mt-2 p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
+          <div className="mx-3 sm:mx-5 mt-2 p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{successNotice}</span>
+              <span className="break-words">{successNotice}</span>
             </div>
-            <button onClick={() => setSuccessNotice(null)} className="p-1 text-emerald-400 hover:text-white">✕</button>
+            <button onClick={() => setSuccessNotice(null)} className="p-1.5 text-emerald-400 hover:text-white shrink-0">✕</button>
           </div>
         )}
 
         {/* MAIN BODY: COSMOS LEFT SIDEBAR + CENTRAL CONTENT */}
         {activeTab === 'vault' && (
-          <div className="flex-1 flex overflow-hidden">
-            {/* LEFT SIDEBAR (Matching Waves COSMOS screenshot) */}
-            <div className={`w-60 border-r flex flex-col justify-between shrink-0 select-none ${currentTheme.sidebarBg}`}>
+          <div className="flex-1 flex overflow-hidden relative">
+            {isMobileSidebarOpen && (
+              <div
+                className="md:hidden fixed inset-0 bg-black/50 backdrop-blur-xs z-30"
+                onClick={() => setIsMobileSidebarOpen(false)}
+              />
+            )}
+            {/* LEFT SIDEBAR: collapsible overlay drawer on mobile, static column on md+ */}
+            <div className={`${isMobileSidebarOpen ? 'flex fixed inset-y-0 left-0 z-40 w-64 shadow-2xl backdrop-blur-3xl bg-slate-950/95' : 'hidden'} md:static md:z-auto md:flex md:w-60 md:bg-transparent border-r flex-col justify-between shrink-0 select-none ${currentTheme.sidebarBg}`}>
               <div className="overflow-y-auto">
                 {/* Top Sidebar Tabs (Waveform & Folders) */}
                 <div className={`p-3 border-b flex items-center justify-between ${currentTheme.sidebarBorder}`}>
@@ -3234,20 +3238,20 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         return (
                           <div
                             key={sample.id}
-                            className={`group flex items-center justify-between py-2.5 px-5 transition-colors cursor-pointer ${
+                            className={`group flex items-center justify-between py-2.5 px-3 sm:px-5 transition-colors cursor-pointer ${
                               isPlaying ? currentTheme.tableRowPlaying : currentTheme.tableRowHover
                             }`}
                             onClick={() => handlePlaySample(sample)}
                           >
                             {/* Left Column: Capsule Play Button, Star, Add Icon, Name & Tags */}
-                            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
                               {/* Authentic Capsule Play Button */}
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handlePlaySample(sample);
                                 }}
-                                className={`w-11 h-12 rounded-full flex items-center justify-center flex-shrink-0 transition-transform active:scale-90 shadow-md ${
+                                className={`w-11 h-11 sm:h-12 rounded-full flex items-center justify-center flex-shrink-0 transition-transform active:scale-90 shadow-md ${
                                   isPlaying ? currentTheme.playBtnCapsulePlaying : isLoop ? currentTheme.playBtnCapsuleLoop : currentTheme.playBtnCapsuleHit
                                 }`}
                                 title={isPlaying ? 'Stop' : isLoop ? 'Play Loop' : 'Play Hit'}
@@ -3267,7 +3271,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                   e.stopPropagation();
                                   handleToggleFavorite(sample.id);
                                 }}
-                                className="text-gray-400 hover:text-amber-400 transition-colors p-1"
+                                className="text-gray-400 hover:text-amber-400 transition-colors p-2 sm:p-1 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center"
                                 title="Favorite"
                               >
                                 <Star
@@ -3507,32 +3511,35 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       })}
                     </svg>
 
-                    {/* Hover Card */}
-                    {hoveredCosmosSample && (
-                      <div
-                        className="absolute pointer-events-none z-30 p-3 rounded-2xl bg-black/90 border border-sky-400/50 shadow-2xl backdrop-blur-xl text-left max-w-xs animate-in fade-in duration-150"
-                        style={{
-                          left: `${Math.min(75, Math.max(15, (hoveredCosmosSample.brightnessScore ?? 50)))}%`,
-                          top: `${Math.min(70, Math.max(10, 100 - (hoveredCosmosSample.spaceScore ?? 30)))}%`
-                        }}
-                      >
-                        <div className="flex items-center gap-2 mb-1">
-                          <span
-                            className="w-2 h-2 rounded-full"
-                            style={{ backgroundColor: COSMOS_CATEGORIES.find(c => c.id === hoveredCosmosSample.category)?.color || '#38bdf8' }}
-                          />
-                          <span className="text-[10px] uppercase font-mono tracking-wider text-sky-300">
-                            {hoveredCosmosSample.category}
-                          </span>
+                    {/* Hover / Tap Card */}
+                    {(hoveredCosmosSample || selectedCosmosSample) && (() => {
+                      const activeMapSample = hoveredCosmosSample || selectedCosmosSample!;
+                      return (
+                        <div
+                          className="absolute pointer-events-none z-30 p-3 rounded-2xl bg-black/90 border border-sky-400/50 shadow-2xl backdrop-blur-xl text-left max-w-[220px] sm:max-w-xs animate-in fade-in duration-150"
+                          style={{
+                            left: `${Math.min(60, Math.max(8, (activeMapSample.brightnessScore ?? 50)))}%`,
+                            top: `${Math.min(68, Math.max(8, 100 - (activeMapSample.spaceScore ?? 30)))}%`
+                          }}
+                        >
+                          <div className="flex items-center gap-2 mb-1">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: COSMOS_CATEGORIES.find(c => c.id === activeMapSample.category)?.color || '#38bdf8' }}
+                            />
+                            <span className="text-[10px] uppercase font-mono tracking-wider text-sky-300">
+                              {activeMapSample.category}
+                            </span>
+                          </div>
+                          <h5 className="text-xs font-bold text-white truncate max-w-[190px] sm:max-w-[220px]">
+                            {activeMapSample.name}
+                          </h5>
+                          <p className="text-[10px] font-mono text-gray-300 mt-1">
+                            Punch: {activeMapSample.punchFrequencyHz || activeMapSample.fundamentalHz}Hz • Decay: {activeMapSample.decayMs}ms
+                          </p>
                         </div>
-                        <h5 className="text-xs font-bold text-white truncate max-w-[220px]">
-                          {hoveredCosmosSample.name}
-                        </h5>
-                        <p className="text-[10px] font-mono text-gray-300 mt-1">
-                          Punch: {hoveredCosmosSample.punchFrequencyHz || hoveredCosmosSample.fundamentalHz}Hz • Decay: {hoveredCosmosSample.decayMs}ms
-                        </p>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Map Zoom Controls */}
                     <div className="absolute bottom-4 right-4 flex items-center gap-1 bg-black/80 border border-white/10 rounded-xl p-1 z-20 shadow-xl">
@@ -3635,8 +3642,8 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   </div>
 
                   {/* Custom Hit Song / Artist Search Input */}
-                  <div className="pt-2 flex flex-wrap items-center gap-3">
-                    <div className="relative flex-1 min-w-[260px]">
+                  <div className="pt-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+                    <div className="relative flex-1 w-full sm:min-w-[260px]">
                       <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${currentTheme.searchClearBtn}`} />
                       <input
                         type="text"
@@ -3645,7 +3652,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') handleTriggerMatch(undefined, customSongInput);
                         }}
-                        placeholder="Or enter any hit song/artist (e.g., Sicko Mode, Not Like Us, God's Plan, Superhero)..."
+                        placeholder="Or enter any hit song/artist (e.g., Sicko Mode, Not Like Us)..."
                         className={`w-full pl-10 pr-4 py-2.5 rounded-2xl text-xs focus:outline-none shadow-inner ${currentTheme.searchInput}`}
                       />
                     </div>
@@ -3653,7 +3660,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                     <button
                       onClick={() => handleTriggerMatch(undefined, customSongInput)}
                       disabled={isMatchingKit}
-                      className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 text-white font-black text-xs shadow-lg active:scale-95 disabled:opacity-50 transition-all"
+                      className="min-h-[44px] flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-purple-500 via-pink-500 to-rose-500 text-white font-black text-xs shadow-lg active:scale-95 disabled:opacity-50 transition-all"
                     >
                       <Sparkles className="w-4 h-4 text-amber-300 animate-spin-slow" />
                       <span>{isMatchingKit ? 'Analyzing Acoustics...' : 'AI Match Beat Kit from My Vault'}</span>
@@ -3701,12 +3708,15 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       </div>
 
                       {/* LIVE 16-STEP GROOVE SEQUENCER PLAYER */}
-                      <div className={`p-5 rounded-3xl border space-y-4 shadow-2xl ${currentTheme.songMatcherBanner}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                          <div className="flex items-center gap-3">
+                      <div className={`p-4 sm:p-5 rounded-3xl border space-y-4 shadow-2xl ${currentTheme.songMatcherBanner}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                          <div className="flex flex-wrap items-center gap-3">
                             <button
-                              onClick={() => setIsPlayingGroove(!isPlayingGroove)}
-                              className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl font-black text-xs shadow-lg transition-all active:scale-95 ${
+                              onClick={() => {
+                                unlockAudioContext();
+                                setIsPlayingGroove(!isPlayingGroove);
+                              }}
+                              className={`min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-2xl font-black text-xs shadow-lg transition-all active:scale-95 ${
                                 isPlayingGroove
                                   ? 'bg-red-500 text-white shadow-red-500/40 animate-pulse'
                                   : 'bg-gradient-to-r from-emerald-400 to-teal-500 text-black shadow-emerald-500/30'
@@ -3726,7 +3736,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                             </button>
 
                             {/* Tempo Slider */}
-                            <div className={`flex items-center gap-2 border rounded-xl px-3 py-1.5 ${currentTheme.boxCard}`}>
+                            <div className={`flex items-center gap-2 border rounded-xl px-3 py-2 sm:py-1.5 ${currentTheme.boxCard}`}>
                               <span className="text-xs font-mono opacity-70">BPM:</span>
                               <span className={`text-xs font-mono font-bold w-8 ${currentTheme.accentText}`}>{grooveBpm}</span>
                               <input
@@ -3743,138 +3753,140 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                           {/* Step Counter Indicator */}
                           <div className="flex items-center gap-1.5 font-mono text-xs">
                             <span className="opacity-70">Step:</span>
-                            <span className="text-amber-500 font-bold w-5">{currentGrooveStep + 1} / 16</span>
+                            <span className="text-amber-500 font-bold w-10">{currentGrooveStep + 1} / 16</span>
                           </div>
                         </div>
 
-                        {/* Sequencer Track Rows */}
-                        <div className="space-y-2 pt-2">
-                          {/* 16-Step Header Lights */}
-                          <div className="flex items-center gap-2">
-                            <div className="w-44 text-[10px] font-mono opacity-60 uppercase">Track / Element</div>
-                            <div className="flex-1 grid grid-cols-16 gap-1">
-                              {Array.from({ length: 16 }).map((_, stepIdx) => (
-                                <div
-                                  key={stepIdx}
-                                  className={`h-1.5 rounded-full transition-all ${
-                                    currentGrooveStep === stepIdx
-                                      ? 'bg-amber-400 shadow-md shadow-amber-400/80 scale-y-150'
-                                      : (stepIdx % 4 === 0 ? 'bg-black/20 dark:bg-white/30' : 'bg-black/10 dark:bg-white/10')
-                                  }`}
-                                />
-                              ))}
+                        {/* Sequencer Track Rows (Horizontally scrollable on narrow mobile viewports) */}
+                        <div className="overflow-x-auto pb-2 custom-scrollbar">
+                          <div className="space-y-2 pt-2 min-w-[600px]">
+                            {/* 16-Step Header Lights */}
+                            <div className="flex items-center gap-2">
+                              <div className="w-44 shrink-0 text-[10px] font-mono opacity-60 uppercase">Track / Element</div>
+                              <div className="flex-1 grid grid-cols-16 gap-1">
+                                {Array.from({ length: 16 }).map((_, stepIdx) => (
+                                  <div
+                                    key={stepIdx}
+                                    className={`h-1.5 rounded-full transition-all ${
+                                      currentGrooveStep === stepIdx
+                                        ? 'bg-amber-400 shadow-md shadow-amber-400/80 scale-y-150'
+                                        : (stepIdx % 4 === 0 ? 'bg-black/20 dark:bg-white/30' : 'bg-black/10 dark:bg-white/10')
+                                    }`}
+                                  />
+                                ))}
+                              </div>
                             </div>
-                          </div>
 
-                          {/* Sequencer Tracks */}
-                          {slotList.map((slot) => {
-                            const isMuted = grooveTrackMutes[slot.trackKey];
-                            const isSolo = grooveTrackSolos[slot.trackKey];
-                            const catColor = COSMOS_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
-                            const trackPattern = matchedKit.style.pattern[slot.patternKey] || [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+                            {/* Sequencer Tracks */}
+                            {slotList.map((slot) => {
+                              const isMuted = grooveTrackMutes[slot.trackKey];
+                              const isSolo = grooveTrackSolos[slot.trackKey];
+                              const catColor = COSMOS_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
+                              const trackPattern = matchedKit.style.pattern[slot.patternKey] || [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
 
-                            return (
-                              <div
-                                key={slot.trackKey}
-                                className={`p-2.5 rounded-xl border flex flex-wrap items-center gap-2 transition-all ${
-                                  isMuted
-                                    ? 'bg-black/10 border-black/5 opacity-40'
-                                    : currentTheme.card
-                                }`}
-                              >
-                                {/* Track Info & Solo/Mute */}
-                                <div className="w-44 flex items-center justify-between pr-2">
-                                  <div className="truncate">
-                                    <div className="flex items-center gap-1.5">
-                                      <span
-                                        className="w-2 h-2 rounded-full flex-shrink-0"
-                                        style={{ backgroundColor: catColor }}
-                                      />
-                                      <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
-                                        {slot.role}
+                              return (
+                                <div
+                                  key={slot.trackKey}
+                                  className={`p-2.5 rounded-xl border flex items-center gap-2 transition-all ${
+                                    isMuted
+                                      ? 'bg-black/10 border-black/5 opacity-40'
+                                      : currentTheme.card
+                                  }`}
+                                >
+                                  {/* Track Info & Solo/Mute */}
+                                  <div className="w-44 shrink-0 flex items-center justify-between pr-2">
+                                    <div className="truncate min-w-0">
+                                      <div className="flex items-center gap-1.5">
+                                        <span
+                                          className="w-2 h-2 rounded-full flex-shrink-0"
+                                          style={{ backgroundColor: catColor }}
+                                        />
+                                        <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
+                                          {slot.role}
+                                        </span>
+                                      </div>
+                                      <span className="text-[10px] font-mono text-gray-400 truncate block">
+                                        {slot.sample.name}
                                       </span>
                                     </div>
-                                    <span className="text-[10px] font-mono text-gray-400 truncate block">
-                                      {slot.sample.name}
-                                    </span>
-                                  </div>
 
-                                  <div className="flex items-center gap-1 flex-shrink-0">
-                                    <button
-                                      onClick={() => {
-                                        setGrooveTrackSolos(prev => ({
-                                          ...prev,
-                                          [slot.trackKey]: !prev[slot.trackKey]
-                                        }));
-                                      }}
-                                      className={`w-5 h-5 rounded text-[10px] font-black transition-all ${
-                                        isSolo
-                                          ? 'bg-amber-400 text-black'
-                                          : 'bg-white/5 hover:bg-white/10 text-gray-400'
-                                      }`}
-                                      title="Solo track"
-                                    >
-                                      S
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        setGrooveTrackMutes(prev => ({
-                                          ...prev,
-                                          [slot.trackKey]: !prev[slot.trackKey]
-                                        }));
-                                      }}
-                                      className={`w-5 h-5 rounded text-[10px] font-black transition-all ${
-                                        isMuted
-                                          ? 'bg-red-500 text-white'
-                                          : 'bg-white/5 hover:bg-white/10 text-gray-400'
-                                      }`}
-                                      title="Mute track"
-                                    >
-                                      M
-                                    </button>
-                                    <button
-                                      onClick={() => handlePlaySample(slot.sample)}
-                                      className="p-1 rounded text-sky-400 hover:text-white"
-                                      title="Trigger sample"
-                                    >
-                                      <Play className="w-3 h-3 fill-current ml-0.5" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* 16 Step Rhythm Trigger Lights */}
-                                <div className="flex-1 grid grid-cols-16 gap-1 min-w-[200px]">
-                                  {trackPattern.map((hasBeat, sIdx) => {
-                                    const isCurrent = currentGrooveStep === sIdx && isPlayingGroove;
-                                    const isHit = hasBeat === 1;
-
-                                    return (
-                                      <div
-                                        key={sIdx}
-                                        className={`h-7 rounded-lg flex items-center justify-center transition-all ${
-                                          isHit
-                                            ? isCurrent
-                                              ? 'bg-amber-300 shadow-lg shadow-amber-300 scale-105'
-                                              : 'bg-purple-600/80 hover:bg-purple-500'
-                                            : isCurrent
-                                              ? 'bg-white/20'
-                                              : (sIdx % 4 === 0 ? 'bg-white/10' : 'bg-white/5')
+                                    <div className="flex items-center gap-1 flex-shrink-0">
+                                      <button
+                                        onClick={() => {
+                                          setGrooveTrackSolos(prev => ({
+                                            ...prev,
+                                            [slot.trackKey]: !prev[slot.trackKey]
+                                          }));
+                                        }}
+                                        className={`w-7 h-7 sm:w-5 sm:h-5 rounded text-[10px] font-black transition-all ${
+                                          isSolo
+                                            ? 'bg-amber-400 text-black'
+                                            : 'bg-white/5 hover:bg-white/10 text-gray-400'
                                         }`}
+                                        title="Solo track"
                                       >
-                                        {isHit && (
-                                          <div
-                                            className={`w-2 h-2 rounded-full ${
-                                              isCurrent ? 'bg-black' : 'bg-white'
-                                            }`}
-                                          />
-                                        )}
-                                      </div>
-                                    );
-                                  })}
+                                        S
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          setGrooveTrackMutes(prev => ({
+                                            ...prev,
+                                            [slot.trackKey]: !prev[slot.trackKey]
+                                          }));
+                                        }}
+                                        className={`w-7 h-7 sm:w-5 sm:h-5 rounded text-[10px] font-black transition-all ${
+                                          isMuted
+                                            ? 'bg-red-500 text-white'
+                                            : 'bg-white/5 hover:bg-white/10 text-gray-400'
+                                        }`}
+                                        title="Mute track"
+                                      >
+                                        M
+                                      </button>
+                                      <button
+                                        onClick={() => handlePlaySample(slot.sample)}
+                                        className="w-7 h-7 sm:w-auto sm:h-auto p-1 rounded text-sky-400 hover:text-white flex items-center justify-center"
+                                        title="Trigger sample"
+                                      >
+                                        <Play className="w-3 h-3 fill-current ml-0.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* 16 Step Rhythm Trigger Lights */}
+                                  <div className="flex-1 grid grid-cols-16 gap-1">
+                                    {trackPattern.map((hasBeat, sIdx) => {
+                                      const isCurrent = currentGrooveStep === sIdx && isPlayingGroove;
+                                      const isHit = hasBeat === 1;
+
+                                      return (
+                                        <div
+                                          key={sIdx}
+                                          className={`h-8 sm:h-7 rounded-lg flex items-center justify-center transition-all ${
+                                            isHit
+                                              ? isCurrent
+                                                ? 'bg-amber-300 shadow-lg shadow-amber-300 scale-105'
+                                                : 'bg-purple-600/80 hover:bg-purple-500'
+                                              : isCurrent
+                                                ? 'bg-white/20'
+                                                : (sIdx % 4 === 0 ? 'bg-white/10' : 'bg-white/5')
+                                          }`}
+                                        >
+                                          {isHit && (
+                                            <div
+                                              className={`w-2 h-2 rounded-full ${
+                                                isCurrent ? 'bg-black' : 'bg-white'
+                                              }`}
+                                            />
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
 
@@ -3991,9 +4003,9 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
             {/* TAB 2: GAME-CHANGING AI INTELLIGENT PAIRING ENGINE */}
             {activeTab === 'pairing' && (
-              <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+              <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
                 {/* Left Column: Focus Sample Selector & Matches List */}
-                <div className={`w-full md:w-5/12 border-r flex flex-col overflow-hidden ${currentTheme.pairingSideBg}`}>
+                <div className={`w-full md:w-5/12 max-h-[42dvh] md:max-h-none border-b md:border-b-0 md:border-r flex flex-col shrink-0 md:shrink overflow-hidden ${currentTheme.pairingSideBg}`}>
                   <div className="p-4 border-b border-black/20 bg-black/40">
                     <label className={`text-[11px] font-bold uppercase tracking-wider block mb-1.5 ${currentTheme.accentText}`}>
                       1. Select Anchor Sample
@@ -4281,14 +4293,14 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
             {/* TAB 3: MOVE FROM GOOGLE DRIVE FOLDER */}
             {activeTab === 'drive-import' && (
-              <div className="flex-1 overflow-y-auto p-6 max-w-3xl mx-auto space-y-6">
-                <div className={`p-6 rounded-3xl border space-y-4 ${currentTheme.driveContainer}`}>
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-3xl mx-auto w-full space-y-5 sm:space-y-6">
+                <div className={`p-4 sm:p-6 rounded-3xl border space-y-4 ${currentTheme.driveContainer}`}>
                   <div className="flex items-center gap-3">
-                    <div className={`p-3 rounded-2xl border ${currentTheme.discBg}`}>
+                    <div className={`p-3 rounded-2xl border shrink-0 ${currentTheme.discBg}`}>
                       <FolderInput className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="text-base font-black uppercase text-white">
+                      <h3 className="text-sm sm:text-base font-black uppercase text-white">
                         Move One-Shots from Google Drive Folder
                       </h3>
                       <p className={`text-xs font-mono opacity-80 ${currentTheme.subtitle}`}>
@@ -4301,7 +4313,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                     <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/40 space-y-3 shadow-md">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-300">
+                          <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-300 shrink-0">
                             <Lock className="w-5 h-5" />
                           </div>
                           <div>
@@ -4316,7 +4328,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         <button
                           onClick={handleGoogleAuth}
                           disabled={isAuthenticating}
-                          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs shadow-lg active:scale-95 disabled:opacity-50"
+                          className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs shadow-lg active:scale-95 disabled:opacity-50"
                         >
                           <Zap className="w-3.5 h-3.5 fill-current" />
                           <span>{isAuthenticating ? 'Authorizing...' : 'Authorize Google Drive Now'}</span>
@@ -4333,18 +4345,18 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                     <label className={`text-xs font-bold uppercase block ${currentTheme.accentText}`}>
                       Google Drive Folder Link or Folder ID
                     </label>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <input
                         type="text"
                         value={driveFolderInput}
                         onChange={(e) => setDriveFolderInput(e.target.value)}
                         placeholder="https://drive.google.com/drive/folders/1aBcDeFg... or Folder ID"
-                        className={`flex-1 border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none ${currentTheme.driveInput}`}
+                        className={`flex-1 w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none ${currentTheme.driveInput}`}
                       />
                       <button
                         onClick={handleScanDriveFolder}
                         disabled={isScanningFolder || isMigratingDriveFolder}
-                        className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all shadow-md active:scale-95 disabled:opacity-50 ${currentTheme.driveBtn}`}
+                        className={`min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-black transition-all shadow-md active:scale-95 disabled:opacity-50 shrink-0 ${currentTheme.driveBtn}`}
                       >
                         {isScanningFolder ? 'Scanning...' : 'Scan Folder'}
                       </button>

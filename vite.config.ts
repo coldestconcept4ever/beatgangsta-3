@@ -1,11 +1,9 @@
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig(({ mode }) => {
-    const env = loadEnv(mode, '.', '');
-    return {
+export default defineConfig({
       server: {
         port: 3000,
         host: '0.0.0.0',
@@ -18,9 +16,6 @@ export default defineConfig(({ mode }) => {
         react(),
         tailwindcss(),
       ],
-      define: {
-        'process.env.GEMINI_API_KEY': JSON.stringify(process.env.GEMINI_API_KEY || '')
-      },
       resolve: {
         alias: {
           '@': path.resolve(__dirname, './src'),
@@ -40,5 +35,4 @@ export default defineConfig(({ mode }) => {
           polyfill: true
         }
       }
-    };
 });

@@ -1073,7 +1073,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                   initial={{ opacity: 0, y: -10 }} 
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  className="absolute top-10 left-1/2 -translate-x-1/2 w-80 z-[101] p-3 rounded-xl border border-red-500/50 bg-red-950/90 backdrop-blur-md shadow-2xl flex flex-col items-center text-center"
+                  className="absolute top-10 left-1/2 -translate-x-1/2 w-[calc(100vw-2.5rem)] max-w-xs sm:w-80 z-[101] p-3 rounded-xl border border-red-500/50 bg-red-950/90 backdrop-blur-md shadow-2xl flex flex-col items-center text-center"
                 >
                   <p className="text-[10px] text-red-400 font-bold mb-1 uppercase tracking-widest">Sync Error</p>
                   <p className="text-[11px] text-white font-mono break-all leading-tight mb-2">{syncError}</p>
@@ -1091,7 +1091,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                   initial={{ opacity: 0, y: -10 }} 
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  className="absolute top-10 left-1/2 -translate-x-1/2 w-72 z-[100] flex flex-col gap-2 p-3 rounded-xl bg-blue-900 border border-blue-500/50 shadow-2xl backdrop-blur-md"
+                  className="absolute top-10 left-1/2 -translate-x-1/2 w-[calc(100vw-2.5rem)] max-w-xs sm:w-72 z-[100] flex flex-col gap-2 p-3 rounded-xl bg-blue-900 border border-blue-500/50 shadow-2xl backdrop-blur-md"
                 >
                   <label className="text-[10px] font-black uppercase tracking-widest opacity-90 text-white">Enter Email to Sync:</label>
                   <div className="flex gap-2">
@@ -1104,7 +1104,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                     />
                     <button 
                       onClick={handlePushReaperSync}
-                      className="px-4 py-2 bg-blue-600 text-white text-[10px] font-black uppercase rounded-lg"
+                      className="px-4 py-2 min-h-[40px] bg-blue-600 text-white text-[10px] font-black uppercase rounded-lg"
                     >
                       OK
                     </button>
@@ -1116,7 +1116,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                 <motion.div 
                   initial={{ opacity: 0, scale: 0.9 }} 
                   animate={{ opacity: 1, scale: 1 }}
-                  className={`absolute top-10 left-1/2 -translate-x-1/2 w-80 z-[100] p-4 rounded-xl border border-emerald-400/50 bg-emerald-950/90 backdrop-blur-md shadow-2xl flex flex-col items-center text-center`}
+                  className={`absolute top-10 left-1/2 -translate-x-1/2 w-[calc(100vw-2.5rem)] max-w-xs sm:w-80 z-[100] p-4 rounded-xl border border-emerald-400/50 bg-emerald-950/90 backdrop-blur-md shadow-2xl flex flex-col items-center text-center`}
                 >
                   <div className="flex items-center gap-2 mb-2 text-white">
                     <CheckCircle2 className="w-4 h-4" />
@@ -1156,13 +1156,13 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
               
               <input 
                 type="file" 
-                accept="audio/*" 
+                accept="audio/*,.mp3,.wav,.m4a,.flac,.aac,.ogg,.aiff,.webm" 
                 className="hidden" 
                 ref={processedAudioInputRef} 
                 onChange={handleProcessedAudioFileChange} 
               />
               
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 <button 
                   onClick={() => processedAudioInputRef.current?.click()}
                   className={`px-4 py-2 rounded-full font-black text-[10px] uppercase tracking-widest transition-all shadow-md hover:scale-105 active:scale-95 flex items-center gap-2 ${
@@ -2583,7 +2583,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
           </div>
 
           <div 
-            className={`mt-8 p-6 rounded-3xl border transition-all ${theme === 'coldest' ? 'bg-sky-50 border-sky-200' : 'bg-sky-900/20 border-sky-500/30'} ${isDragging ? 'border-sky-500 bg-sky-500/10' : ''}`}
+            className={`mt-8 p-4 sm:p-6 rounded-3xl border transition-all ${theme === 'coldest' ? 'bg-sky-50 border-sky-200' : 'bg-sky-900/20 border-sky-500/30'} ${isDragging ? 'border-sky-500 bg-sky-500/10' : ''}`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -2602,7 +2602,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
               />
               <input
                 type="file"
-                accept="audio/mp3"
+                accept="audio/*,.mp3,.wav,.m4a,.flac,.aac,.ogg,.aiff,.webm"
                 onChange={handleReCritiqueUpload}
                 className="hidden"
                 id={`re-critique-upload-${critique.id}`}

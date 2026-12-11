@@ -330,6 +330,22 @@ export interface BeatRecipe {
   };
   totalBars?: number;
   audioDuration?: number;
+  gridAlignment?: {
+    requestedDurationInput?: string;
+    requestedSeconds: number | null;
+    requestedBpm?: number | null;
+    verifiedBpm: number;
+    rawBarsAtVerifiedBpm: number;
+    snappedEvenBars: number;
+    beatsTotal: number;
+    alignedDurationSeconds: number;
+    alignedDurationClock: string;
+    alignedDurationExactClock: string;
+    barDurationSeconds: number;
+    uploadedClipDurationSeconds?: number;
+    adjustedFromInput: boolean;
+    notes: string;
+  };
   
   instruments: InstrumentTrack[];
   busses: BusTrack[];
@@ -363,19 +379,19 @@ export interface BeatRecipe {
     bass?: string;
     kickVirtualInstrument?: string;
     kickVirtualInstrumentObj?: { name: string; deepDive: ParameterSetting[] };
-    kickFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[] }[];
+    kickFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[]; band?: string; routing?: string; isCopilotUpdated?: boolean }[];
     snareVirtualInstrument?: string;
     snareVirtualInstrumentObj?: { name: string; deepDive: ParameterSetting[] };
-    snareFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[] }[];
+    snareFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[]; band?: string; routing?: string; isCopilotUpdated?: boolean }[];
     hiHatVirtualInstrument?: string;
     hiHatVirtualInstrumentObj?: { name: string; deepDive: ParameterSetting[] };
-    hiHatFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[] }[];
+    hiHatFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[]; band?: string; routing?: string; isCopilotUpdated?: boolean }[];
     clapVirtualInstrument?: string;
     clapVirtualInstrumentObj?: { name: string; deepDive: ParameterSetting[] };
-    clapFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[] }[];
+    clapFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[]; band?: string; routing?: string; isCopilotUpdated?: boolean }[];
     bassVirtualInstrument?: string;
     bassVirtualInstrumentObj?: { name: string; deepDive: ParameterSetting[] };
-    bassFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[] }[];
+    bassFXPlugins?: { name: string; purpose: string; settings?: string; deepDive?: ParameterSetting[]; band?: string; routing?: string; isCopilotUpdated?: boolean }[];
   };
   stemThdSettings?: Record<string, string>;
   audioBase64?: string;

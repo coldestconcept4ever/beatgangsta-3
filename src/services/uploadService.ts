@@ -65,9 +65,15 @@ export const uploadFileChunked = async (
 
         console.log("[R2_UPLOAD] File uploaded to R2 bucket successfully! Registering with Gemini File API...");
         
+        const userApiKey = typeof localStorage !== 'undefined' ? localStorage.getItem('bg_user_api_key')?.trim() : '';
+        const registerHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (userApiKey) {
+          registerHeaders['x-user-api-key'] = userApiKey;
+        }
+
         const registerResponse = await fetch('/api/upload/register-r2-for-gemini', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: registerHeaders,
           body: JSON.stringify({
             url: initData.fileUrl,
             fileId: initData.fileId,
@@ -126,6 +132,10 @@ export const uploadFileChunked = async (
     while (retries > 0 && !success) {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' };
+        const userApiKey = typeof localStorage !== 'undefined' ? localStorage.getItem('bg_user_api_key')?.trim() : '';
+        if (userApiKey) {
+          headers['x-user-api-key'] = userApiKey;
+        }
         
         let url = `/api/upload-chunk?fileName=${encodeURIComponent(fileToUpload.name)}&mimeType=${encodeURIComponent(fileToUpload.type)}&chunkIndex=${i}&totalChunks=${totalChunks}&sessionId=${sessionId}&offset=${offset}&totalSize=${fileToUpload.size}`;
  

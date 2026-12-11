@@ -258,7 +258,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
   const targetTotalBars = recipe.totalBars || (recipe.audioDuration && recipe.bpm ? Math.ceil((recipe.audioDuration * recipe.bpm) / 240) : undefined);
 
-  const handleRegenerate = async (plugin: any, trackIdx: number, pluginIdx: number, type: 'track' | 'bus' | 'layer' | 'master' | 'instrument' | 'instrument-params' | 'vocal-track' | 'vocal-track-params' | 'vocal-track-fx' | 'tracking-unison' | 'tracking-insert') => {
+  const handleRegenerate = async (plugin: any, trackIdx: number, pluginIdx: number, type: 'track' | 'bus' | 'layer' | 'master' | 'instrument' | 'instrument-params' | 'vocal-track' | 'vocal-track-params' | 'vocal-track-fx' | 'tracking-unison' | 'tracking-insert' | 'drum-fx') => {
     const pluginId = `${type}-${trackIdx}-${pluginIdx}`;
     setRegeneratingPluginId(pluginId);
     try {
@@ -319,6 +319,12 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
           if (updatedRecipe.gangstaVox?.trackingChain) {
             updatedRecipe.gangstaVox.trackingChain.inserts[pluginIdx] = newPlugin;
           }
+        } else if (type === 'drum-fx') {
+          const drumFxKeys = ['kickFXPlugins', 'snareFXPlugins', 'hiHatFXPlugins', 'clapFXPlugins', 'bassFXPlugins'] as const;
+          const drumKey = drumFxKeys[trackIdx];
+          if (drumKey && updatedRecipe.drumKitAdvice?.[drumKey]) {
+            (updatedRecipe.drumKitAdvice[drumKey] as any[])[pluginIdx] = newPlugin;
+          }
         }
         setRecipe(updatedRecipe);
       }
@@ -330,7 +336,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
     }
   }
 
-  const handleUpdatePluginParameters = (type: 'instrument' | 'bus' | 'master' | 'instrument_fx' | 'bus_fx' | 'layer_fx' | 'tracking-unison' | 'tracking-insert' | 'tracking-aux1' | 'tracking-aux2', index: number, fxIndex: number, newParams: any[]) => {
+  const handleUpdatePluginParameters = (type: 'instrument' | 'bus' | 'master' | 'instrument_fx' | 'bus_fx' | 'layer_fx' | 'tracking-unison' | 'tracking-insert' | 'tracking-aux1' | 'tracking-aux2' | 'drum_fx', index: number, fxIndex: number, newParams: any[]) => {
     const updatedRecipe = { ...recipe };
     if (type === 'master') {
       if (updatedRecipe.masterPlugins?.[index]) {
@@ -404,6 +410,16 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
       if (updatedRecipe.gangstaVox?.trackingChain?.aux2?.[fxIndex]) {
         updatedRecipe.gangstaVox.trackingChain.aux2[fxIndex] = {
           ...updatedRecipe.gangstaVox.trackingChain.aux2[fxIndex],
+          deepDive: newParams
+        };
+      }
+    } else if (type === 'drum_fx') {
+      const drumFxKeys = ['kickFXPlugins', 'snareFXPlugins', 'hiHatFXPlugins', 'clapFXPlugins', 'bassFXPlugins'] as const;
+      const drumKey = drumFxKeys[index];
+      const fxList = drumKey ? (updatedRecipe.drumKitAdvice?.[drumKey] as any[]) : undefined;
+      if (fxList?.[fxIndex]) {
+        fxList[fxIndex] = {
+          ...fxList[fxIndex],
           deepDive: newParams
         };
       }
@@ -961,7 +977,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
   return (
     <motion.div 
       ref={topRef}
-      className={`rounded-[32px] sm:rounded-[48px] p-6 sm:p-12 border shadow-2xl transition-all ${
+      className={`rounded-3xl sm:rounded-[48px] p-4 sm:p-12 border shadow-2xl transition-all ${
         theme === 'coldest' 
           ? 'bg-[#020617]/95 backdrop-blur-3xl border-sky-500/30 text-white' 
           : theme === 'chef-mode'
@@ -1205,7 +1221,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
               </button>
 
               {showEmailInput && (
-                <div className={`absolute bottom-full right-0 mb-4 p-4 rounded-2xl border shadow-2xl z-50 w-72 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 ${
+                <div className={`absolute bottom-full left-0 sm:left-auto sm:right-0 mb-4 p-4 rounded-2xl border shadow-2xl z-50 w-[calc(100vw-2.5rem)] max-w-[300px] sm:w-72 backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 ${
                   theme === 'coldest' || theme === 'chef-mode' 
                     ? 'bg-white/95 border-emerald-200' 
                     : 'bg-black/95 border-emerald-500/30'
@@ -1248,7 +1264,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
               )}
 
               {syncPin && (
-                <div className={`absolute bottom-full right-0 mb-4 p-4 rounded-2xl border shadow-2xl z-50 min-w-[280px] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 ${
+                <div className={`absolute bottom-full left-0 sm:left-auto sm:right-0 mb-4 p-4 rounded-2xl border shadow-2xl z-50 w-[calc(100vw-2.5rem)] max-w-[300px] sm:min-w-[280px] sm:w-auto backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 ${
                   theme === 'coldest' || theme === 'chef-mode' 
                     ? 'bg-white/95 border-emerald-200' 
                     : 'bg-black/95 border-emerald-500/30'
@@ -1813,28 +1829,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
               {/* FX Chain */}
               {recipe.drumKitAdvice.kickFXPlugins && recipe.drumKitAdvice.kickFXPlugins.length > 0 && (
-                <div className="pt-2 border-t border-orange-500/10 space-y-1.5">
-                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Enhancement FX Chain</span>
+                <div className="pt-2 border-t border-orange-500/10 space-y-3">
+                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Recommended Chain</span>
                   {recipe.drumKitAdvice.kickFXPlugins.map((fx, i) => (
-                    <div key={i} className="bg-black/40 p-2.5 rounded-2xl text-left border border-white/5 space-y-1">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="text-xs font-black text-orange-200">{fx.name}</div>
-                        <div className="text-[7px] opacity-60 font-bold uppercase tracking-wider text-right">{fx.purpose}</div>
-                      </div>
-                      {fx.deepDive && fx.deepDive.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-white/5">
-                          {fx.deepDive.map((s: any, idx: number) => (
-                            <div key={idx} className="text-[9px] font-bold">
-                              <span className="opacity-60 block text-[7px] uppercase tracking-wider">{s.parameter}</span>
-                              <span className="text-orange-300 font-mono">{s.value}</span>
-                              {s.explanation && <span className="opacity-40 font-normal block text-[7px] leading-tight mt-0.5">{s.explanation}</span>}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        fx.settings && <div className="text-[10px] font-mono text-orange-300/80 bg-black/20 p-1 rounded font-bold">{fx.settings}</div>
-                      )}
-                    </div>
+                    <PluginBubble
+                      key={i}
+                      name={fx.name}
+                      purpose={fx.purpose}
+                      deepDive={fx.deepDive && fx.deepDive.length > 0 ? fx.deepDive : (fx.settings ? [{ parameter: 'Settings', value: fx.settings, explanation: '' }] : [])}
+                      band={fx.band}
+                      routing={fx.routing}
+                      isRegenerating={regeneratingPluginId === `drum-fx-0-${i}`}
+                      isCopilotUpdated={fx.isCopilotUpdated}
+                      onRegenerate={() => handleRegenerate(fx, 0, i, 'drum-fx')}
+                      onCorrect={onCorrectPlugin}
+                      onContactSupport={onContactSupport}
+                      onUpdateParameters={(newParams) => handleUpdatePluginParameters('drum_fx', 0, i, newParams)}
+                      theme={theme}
+                      className={theme === 'coldest' ? 'bg-white border-sky-100 text-[#082f49]' : 'bg-black/40 border-sky-500/30'}
+                    />
                   ))}
                 </div>
               )}
@@ -1893,28 +1906,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
               {/* FX Chain */}
               {recipe.drumKitAdvice.snareFXPlugins && recipe.drumKitAdvice.snareFXPlugins.length > 0 && (
-                <div className="pt-2 border-t border-orange-500/10 space-y-1.5">
-                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Enhancement FX Chain</span>
+                <div className="pt-2 border-t border-orange-500/10 space-y-3">
+                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Recommended Chain</span>
                   {recipe.drumKitAdvice.snareFXPlugins.map((fx, i) => (
-                    <div key={i} className="bg-black/40 p-2.5 rounded-2xl text-left border border-white/5 space-y-1">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="text-xs font-black text-orange-200">{fx.name}</div>
-                        <div className="text-[7px] opacity-60 font-bold uppercase tracking-wider text-right">{fx.purpose}</div>
-                      </div>
-                      {fx.deepDive && fx.deepDive.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-white/5">
-                          {fx.deepDive.map((s: any, idx: number) => (
-                            <div key={idx} className="text-[9px] font-bold">
-                              <span className="opacity-60 block text-[7px] uppercase tracking-wider">{s.parameter}</span>
-                              <span className="text-orange-300 font-mono">{s.value}</span>
-                              {s.explanation && <span className="opacity-40 font-normal block text-[7px] leading-tight mt-0.5">{s.explanation}</span>}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        fx.settings && <div className="text-[10px] font-mono text-orange-300/80 bg-black/20 p-1 rounded font-bold">{fx.settings}</div>
-                      )}
-                    </div>
+                    <PluginBubble
+                      key={i}
+                      name={fx.name}
+                      purpose={fx.purpose}
+                      deepDive={fx.deepDive && fx.deepDive.length > 0 ? fx.deepDive : (fx.settings ? [{ parameter: 'Settings', value: fx.settings, explanation: '' }] : [])}
+                      band={fx.band}
+                      routing={fx.routing}
+                      isRegenerating={regeneratingPluginId === `drum-fx-1-${i}`}
+                      isCopilotUpdated={fx.isCopilotUpdated}
+                      onRegenerate={() => handleRegenerate(fx, 1, i, 'drum-fx')}
+                      onCorrect={onCorrectPlugin}
+                      onContactSupport={onContactSupport}
+                      onUpdateParameters={(newParams) => handleUpdatePluginParameters('drum_fx', 1, i, newParams)}
+                      theme={theme}
+                      className={theme === 'coldest' ? 'bg-white border-sky-100 text-[#082f49]' : 'bg-black/40 border-sky-500/30'}
+                    />
                   ))}
                 </div>
               )}
@@ -1973,28 +1983,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
               {/* FX Chain */}
               {recipe.drumKitAdvice.hiHatFXPlugins && recipe.drumKitAdvice.hiHatFXPlugins.length > 0 && (
-                <div className="pt-2 border-t border-orange-500/10 space-y-1.5">
-                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Enhancement FX Chain</span>
+                <div className="pt-2 border-t border-orange-500/10 space-y-3">
+                  <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Recommended Chain</span>
                   {recipe.drumKitAdvice.hiHatFXPlugins.map((fx, i) => (
-                    <div key={i} className="bg-black/40 p-2.5 rounded-2xl text-left border border-white/5 space-y-1">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="text-xs font-black text-orange-200">{fx.name}</div>
-                        <div className="text-[7px] opacity-60 font-bold uppercase tracking-wider text-right">{fx.purpose}</div>
-                      </div>
-                      {fx.deepDive && fx.deepDive.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-white/5">
-                          {fx.deepDive.map((s: any, idx: number) => (
-                            <div key={idx} className="text-[9px] font-bold">
-                              <span className="opacity-60 block text-[7px] uppercase tracking-wider">{s.parameter}</span>
-                              <span className="text-orange-300 font-mono">{s.value}</span>
-                              {s.explanation && <span className="opacity-40 font-normal block text-[7px] leading-tight mt-0.5">{s.explanation}</span>}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        fx.settings && <div className="text-[10px] font-mono text-orange-300/80 bg-black/20 p-1 rounded font-bold">{fx.settings}</div>
-                      )}
-                    </div>
+                    <PluginBubble
+                      key={i}
+                      name={fx.name}
+                      purpose={fx.purpose}
+                      deepDive={fx.deepDive && fx.deepDive.length > 0 ? fx.deepDive : (fx.settings ? [{ parameter: 'Settings', value: fx.settings, explanation: '' }] : [])}
+                      band={fx.band}
+                      routing={fx.routing}
+                      isRegenerating={regeneratingPluginId === `drum-fx-2-${i}`}
+                      isCopilotUpdated={fx.isCopilotUpdated}
+                      onRegenerate={() => handleRegenerate(fx, 2, i, 'drum-fx')}
+                      onCorrect={onCorrectPlugin}
+                      onContactSupport={onContactSupport}
+                      onUpdateParameters={(newParams) => handleUpdatePluginParameters('drum_fx', 2, i, newParams)}
+                      theme={theme}
+                      className={theme === 'coldest' ? 'bg-white border-sky-100 text-[#082f49]' : 'bg-black/40 border-sky-500/30'}
+                    />
                   ))}
                 </div>
               )}
@@ -2062,28 +2069,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
                 {/* FX Chain */}
                 {recipe.drumKitAdvice.clapFXPlugins && recipe.drumKitAdvice.clapFXPlugins.length > 0 && (
-                  <div className="pt-2 border-t border-orange-500/10 space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Enhancement FX Chain</span>
+                  <div className="pt-2 border-t border-orange-500/10 space-y-3">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Recommended Chain</span>
                     {recipe.drumKitAdvice.clapFXPlugins.map((fx, i) => (
-                      <div key={i} className="bg-black/40 p-2.5 rounded-2xl text-left border border-white/5 space-y-1">
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="text-xs font-black text-orange-200">{fx.name}</div>
-                          <div className="text-[7px] opacity-60 font-bold uppercase tracking-wider text-right">{fx.purpose}</div>
-                        </div>
-                        {fx.deepDive && fx.deepDive.length > 0 ? (
-                          <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-white/5">
-                            {fx.deepDive.map((s: any, idx: number) => (
-                              <div key={idx} className="text-[9px] font-bold">
-                                <span className="opacity-60 block text-[7px] uppercase tracking-wider">{s.parameter}</span>
-                                <span className="text-orange-300 font-mono">{s.value}</span>
-                                {s.explanation && <span className="opacity-40 font-normal block text-[7px] leading-tight mt-0.5">{s.explanation}</span>}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          fx.settings && <div className="text-[10px] font-mono text-orange-300/80 bg-black/20 p-1 rounded font-bold">{fx.settings}</div>
-                        )}
-                      </div>
+                      <PluginBubble
+                        key={i}
+                        name={fx.name}
+                        purpose={fx.purpose}
+                        deepDive={fx.deepDive && fx.deepDive.length > 0 ? fx.deepDive : (fx.settings ? [{ parameter: 'Settings', value: fx.settings, explanation: '' }] : [])}
+                        band={fx.band}
+                        routing={fx.routing}
+                        isRegenerating={regeneratingPluginId === `drum-fx-3-${i}`}
+                        isCopilotUpdated={fx.isCopilotUpdated}
+                        onRegenerate={() => handleRegenerate(fx, 3, i, 'drum-fx')}
+                        onCorrect={onCorrectPlugin}
+                        onContactSupport={onContactSupport}
+                        onUpdateParameters={(newParams) => handleUpdatePluginParameters('drum_fx', 3, i, newParams)}
+                        theme={theme}
+                        className={theme === 'coldest' ? 'bg-white border-sky-100 text-[#082f49]' : 'bg-black/40 border-sky-500/30'}
+                      />
                     ))}
                   </div>
                 )}
@@ -2149,28 +2153,25 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
                 {/* FX Chain */}
                 {recipe.drumKitAdvice.bassFXPlugins && recipe.drumKitAdvice.bassFXPlugins.length > 0 && (
-                  <div className="pt-2 border-t border-orange-500/10 space-y-1.5">
-                    <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Enhancement FX Chain</span>
+                  <div className="pt-2 border-t border-orange-500/10 space-y-3">
+                    <span className="text-[10px] uppercase font-black tracking-wider text-orange-400/70 block">Recommended Chain</span>
                     {recipe.drumKitAdvice.bassFXPlugins.map((fx, i) => (
-                      <div key={i} className="bg-black/40 p-2.5 rounded-2xl text-left border border-white/5 space-y-1">
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="text-xs font-black text-orange-200">{fx.name}</div>
-                          <div className="text-[7px] opacity-60 font-bold uppercase tracking-wider text-right">{fx.purpose}</div>
-                        </div>
-                        {fx.deepDive && fx.deepDive.length > 0 ? (
-                          <div className="grid grid-cols-2 gap-1 pt-1.5 border-t border-white/5">
-                            {fx.deepDive.map((s: any, idx: number) => (
-                              <div key={idx} className="text-[9px] font-bold">
-                                <span className="opacity-60 block text-[7px] uppercase tracking-wider">{s.parameter}</span>
-                                <span className="text-orange-300 font-mono">{s.value}</span>
-                                {s.explanation && <span className="opacity-40 font-normal block text-[7px] leading-tight mt-0.5">{s.explanation}</span>}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          fx.settings && <div className="text-[10px] font-mono text-orange-300/80 bg-black/20 p-1 rounded font-bold">{fx.settings}</div>
-                        )}
-                      </div>
+                      <PluginBubble
+                        key={i}
+                        name={fx.name}
+                        purpose={fx.purpose}
+                        deepDive={fx.deepDive && fx.deepDive.length > 0 ? fx.deepDive : (fx.settings ? [{ parameter: 'Settings', value: fx.settings, explanation: '' }] : [])}
+                        band={fx.band}
+                        routing={fx.routing}
+                        isRegenerating={regeneratingPluginId === `drum-fx-4-${i}`}
+                        isCopilotUpdated={fx.isCopilotUpdated}
+                        onRegenerate={() => handleRegenerate(fx, 4, i, 'drum-fx')}
+                        onCorrect={onCorrectPlugin}
+                        onContactSupport={onContactSupport}
+                        onUpdateParameters={(newParams) => handleUpdatePluginParameters('drum_fx', 4, i, newParams)}
+                        theme={theme}
+                        className={theme === 'coldest' ? 'bg-white border-sky-100 text-[#082f49]' : 'bg-black/40 border-sky-500/30'}
+                      />
                     ))}
                   </div>
                 )}
@@ -2408,7 +2409,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
                     Redefine Apollo Tracking Vibe
                   </h5>
                   <div className="relative">
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                        <div className="relative flex-1">
                         <input
                           type="text"
@@ -2425,7 +2426,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
                       <button
                         onClick={handleRegenerateTrackingChainSubmit}
                         disabled={isRegeneratingTrackingChain || !trackingVibeSearch.trim()}
-                        className={`px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all whitespace-nowrap min-w-[120px] flex items-center justify-center ${
+                        className={`px-6 py-3 min-h-[44px] rounded-xl font-black text-[10px] uppercase tracking-widest transition-all whitespace-nowrap min-w-[120px] flex items-center justify-center ${
                           theme === 'coldest' 
                             ? 'bg-sky-500 text-white hover:bg-sky-400 disabled:opacity-50' 
                             : 'bg-white/10 text-white hover:bg-white/20 disabled:opacity-50'
@@ -2448,7 +2449,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
             {Array.isArray(recipe.gangstaVox?.vocalTracks) && recipe.gangstaVox.vocalTracks.map((layer, idx) => (
               <div key={idx}>
                 <h4 className={`text-sm font-black uppercase tracking-widest mb-4 ${theme === 'coldest' ? 'text-sky-400' : 'opacity-40'}`}>{layer.name}</h4>
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' ? 'bg-sky-900/40 border-sky-500/40 shadow-xl' : 'bg-black/20 border-white/5'}`}>
+                <div className={`p-4 sm:p-6 rounded-3xl border ${theme === 'coldest' ? 'bg-sky-900/40 border-sky-500/40 shadow-xl' : 'bg-black/20 border-white/5'}`}>
                   <div className="mb-6">
                     <div className="flex justify-between items-center mb-2">
                       <h5 className={`text-[10px] font-black uppercase tracking-widest ${theme === 'coldest' ? 'text-sky-400' : 'opacity-30'}`}>{t('source_sound_goal')}</h5>
@@ -2543,11 +2544,11 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
         </motion.div>
       )}
 
-      <div className={`mt-8 p-6 rounded-3xl border ${theme === 'coldest' ? 'bg-[#020617]/80 border-sky-500/30' : 'bg-sky-900/20 border-sky-500/30'}`}>
+      <div className={`mt-8 p-4 sm:p-6 rounded-3xl border ${theme === 'coldest' ? 'bg-[#020617]/80 border-sky-500/30' : 'bg-sky-900/20 border-sky-500/30'}`}>
         <h4 className={`text-sm font-black uppercase tracking-widest mb-2 ${theme === 'coldest' ? 'text-sky-400' : 'text-sky-600 dark:text-sky-400'}`}>{t('need_specific_help')}</h4>
         <p className="text-xs font-bold opacity-90 mb-4">{t('specific_help_desc')}</p>
         
-        <div className="flex gap-2 mb-6">
+        <div className="flex flex-col sm:flex-row gap-2 mb-6">
           <input
             id="specific-help-query"
             type="text"
@@ -2562,7 +2563,8 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
           <button
             onClick={handleSpecificHelpSearch}
             disabled={isLoadingSpecificHelp || !specificHelpQuery.trim()}
-            className={`px-6 py-3 rounded-xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center disabled:opacity-50 ${
+            aria-label="Ask Specific Help"
+            className={`px-6 py-3 min-h-[44px] rounded-xl font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center disabled:opacity-50 ${
               theme === 'coldest' ? 'bg-sky-600 text-white hover:bg-sky-700 shadow-lg shadow-sky-900/20' : 'bg-sky-500 text-white hover:bg-sky-600'
             }`}
           >

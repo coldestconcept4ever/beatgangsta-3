@@ -19,12 +19,13 @@ interface RecipeViewerModalProps {
 
 export const RecipeViewerModal: React.FC<RecipeViewerModalProps> = ({ recipe, theme, onClose, plugins = [], analogHardware = [], drumKits = [], dawType, onCloudBackupRecipe, onCorrectPlugin, onContactSupport }) => {
   return (
-    <div className="fixed inset-0 z-[300] flex items-start justify-center p-4 sm:p-12 lg:p-20 bg-black/80 backdrop-blur-xl animate-in fade-in duration-300 overflow-y-auto">
-      <div className="w-full max-w-7xl my-auto relative flex flex-col gap-4">
+    <div className="fixed inset-0 z-[300] flex items-start justify-center p-2 sm:p-12 lg:p-20 bg-black/80 backdrop-blur-xl animate-in fade-in duration-300 overflow-y-auto">
+      <div className="w-full max-w-7xl my-auto relative flex flex-col gap-3 sm:gap-4">
         <div className="flex justify-end">
           <button 
             onClick={onClose} 
-            className={`p-3 rounded-full transition-all hover:bg-red-500 hover:text-white active:scale-90 shadow-lg border ${
+            aria-label="Close Recipe"
+            className={`min-w-[44px] min-h-[44px] p-3 rounded-full transition-all hover:bg-red-500 hover:text-white active:scale-90 shadow-lg border flex items-center justify-center ${
               theme === 'coldest' || theme === 'chef-mode' ? 'bg-white text-slate-900 border-slate-200' : 'bg-black/50 text-white border-white/10'
             }`}
           >

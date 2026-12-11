@@ -194,26 +194,27 @@ export const UadDatabaseViewer = ({ onBack, theme }: { onBack: () => void; theme
   return (
     <div className={`min-h-[100dvh] w-full flex flex-col ${isColdest ? 'bg-slate-50 text-slate-900' : 'bg-zinc-950 text-white'}`}>
       {/* Header */}
-      <div className={`sticky top-0 z-50 flex items-center gap-4 px-6 py-4 border-b backdrop-blur-md ${isColdest ? 'bg-white/80 border-slate-200' : 'bg-black/40 border-white/10'}`}>
+      <div className={`sticky top-0 z-50 flex items-center gap-3 sm:gap-4 px-3 sm:px-6 py-3 sm:py-4 border-b backdrop-blur-md ${isColdest ? 'bg-white/80 border-slate-200' : 'bg-black/40 border-white/10'}`}>
         <button
           onClick={onBack}
-          className={`p-2 rounded-xl transition-colors ${isColdest ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-white/10 text-zinc-400'}`}
+          aria-label="Back"
+          className={`min-w-[44px] min-h-[44px] p-2 rounded-xl transition-colors flex items-center justify-center shrink-0 ${isColdest ? 'hover:bg-slate-100 text-slate-600' : 'hover:bg-white/10 text-zinc-400'}`}
         >
           <ArrowLeft size={20} />
         </button>
-        <div className="flex-1">
-          <h1 className="text-sm sm:text-lg font-black uppercase tracking-widest flex items-center gap-2">
-            <Database size={18} className="text-amber-500 animate-pulse" />
-            UAD Precision Hardware DB 
+        <div className="flex-1 min-w-0">
+          <h1 className="text-sm sm:text-lg font-black uppercase tracking-wider sm:tracking-widest flex flex-wrap items-center gap-2">
+            <Database size={18} className="text-amber-500 animate-pulse shrink-0" />
+            <span className="truncate">UAD Precision Hardware DB</span>
             <span className="text-xs font-normal opacity-50 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/20">
               {filteredPlugins.length} Certified
             </span>
           </h1>
-          <p className="text-[10px] sm:text-xs opacity-50 mt-0.5 font-medium">Ground-Truth UAD/UADx Technical Manual & AI Training Corpus</p>
+          <p className="text-[10px] sm:text-xs opacity-50 mt-0.5 font-medium truncate">Ground-Truth UAD/UADx Technical Manual & AI Training Corpus</p>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto w-full flex-1 p-4 sm:p-6 flex flex-col lg:flex-row gap-6">
+      <div className="max-w-7xl mx-auto w-full flex-1 p-3 sm:p-6 flex flex-col lg:flex-row gap-4 sm:gap-6">
         {/* Left Column: Sidebar with lists & search */}
         <div className="w-full lg:w-5/12 flex flex-col gap-4">
           <div className="flex flex-col gap-3">
@@ -254,7 +255,7 @@ export const UadDatabaseViewer = ({ onBack, theme }: { onBack: () => void; theme
           </div>
 
           {/* Plugin list cards */}
-          <div className={`flex-1 overflow-y-auto max-h-[500px] lg:max-h-[calc(100vh-280px)] rounded-2xl border flex flex-col divide-y ${
+          <div className={`flex-1 overflow-y-auto max-h-[36dvh] lg:max-h-[calc(100vh-280px)] rounded-2xl border flex flex-col divide-y ${
             isColdest ? 'bg-white border-slate-200 divide-slate-100' : 'bg-zinc-900/50 border-white/10 divide-white/5'
           }`}>
             {filteredPlugins.length === 0 ? (
@@ -326,7 +327,7 @@ export const UadDatabaseViewer = ({ onBack, theme }: { onBack: () => void; theme
         {/* Right Column: Ground-truth parameters & pro-tips details */}
         <div className="flex-1 flex flex-col gap-6">
           {selectedPlugin ? (
-            <div className={`p-6 rounded-3xl border flex flex-col gap-6 flex-1 h-full overflow-y-auto ${
+            <div className={`p-4 sm:p-6 rounded-3xl border flex flex-col gap-5 sm:gap-6 flex-1 h-full overflow-y-auto ${
               isColdest ? 'bg-white border-slate-200' : 'bg-zinc-900 border-white/10'
             }`}>
               {/* Profile Header */}

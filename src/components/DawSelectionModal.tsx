@@ -82,7 +82,7 @@ export const DawSelectionModal: React.FC<DawSelectionModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-6">
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -94,17 +94,18 @@ export const DawSelectionModal: React.FC<DawSelectionModalProps> = ({
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          className={`relative w-full max-w-2xl rounded-[3rem] p-8 sm:p-10 border shadow-2xl overflow-hidden ${containerClasses}`}
+          className={`relative w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-3xl sm:rounded-[3rem] p-5 sm:p-10 border shadow-2xl ${containerClasses}`}
         >
           <button 
             onClick={onClose}
-            className="absolute top-6 right-6 p-2 rounded-full hover:bg-black/5 transition-colors"
+            aria-label="Close DAW selection"
+            className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-black/5 transition-colors flex items-center justify-center"
           >
             <X className="w-6 h-6" />
           </button>
 
-          <div className="mb-8">
-            <h2 className="text-3xl font-black tracking-tighter mb-2">
+          <div className="mb-6 sm:mb-8 pr-10">
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tighter mb-2">
               {initialDaw ? t('switch_daw') : t('locate_plugin_list')}
             </h2>
             <p className="text-sm font-bold opacity-60">

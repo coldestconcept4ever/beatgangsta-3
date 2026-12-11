@@ -428,27 +428,27 @@ export const RigManagerModal: React.FC<RigManagerModalProps> = ({
   }, [categorizedGear]);
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 sm:p-8 bg-black/60 backdrop-blur-xl animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[300] flex items-center justify-center p-2 sm:p-8 bg-black/60 backdrop-blur-xl animate-in fade-in duration-300">
       <motion.div 
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className={`w-full max-w-6xl h-[95vh] lg:max-h-[90vh] flex flex-col rounded-[2rem] sm:rounded-[4rem] border shadow-2xl relative overflow-hidden ${containerClasses} transition-colors duration-700`}
+        className={`w-full max-w-6xl h-[94dvh] max-h-[94dvh] lg:max-h-[90vh] flex flex-col rounded-3xl sm:rounded-[4rem] border shadow-2xl relative overflow-hidden ${containerClasses} transition-colors duration-700`}
       >
         {/* Header */}
-        <div className="p-6 sm:p-10 border-b border-black/5 flex flex-col lg:flex-row items-center justify-between gap-6 relative">
-          <div className="flex items-center justify-between w-full lg:w-auto gap-5">
-            <h2 className="text-2xl sm:text-4xl font-black tracking-tighter leading-none">{t('rig_manager')}</h2>
-            <button onClick={onClose} className="lg:hidden p-2 -mr-2 rounded-full hover:bg-black/5 transition-all z-20">
+        <div className="p-4 sm:p-10 border-b border-black/5 flex flex-col lg:flex-row items-center justify-between gap-4 sm:gap-6 relative">
+          <div className="flex items-center justify-between w-full lg:w-auto gap-4">
+            <h2 className="text-xl sm:text-4xl font-black tracking-tighter leading-none">{t('rig_manager')}</h2>
+            <button onClick={onClose} aria-label="Close Rig Manager" className="lg:hidden min-w-[44px] min-h-[44px] p-2 -mr-1 rounded-full hover:bg-black/5 transition-all z-20 flex items-center justify-center">
                <CloseIcon className="w-6 h-6" />
             </button>
           </div>
 
-          <div className={`flex flex-wrap justify-center ${styles.inputBg} p-1.5 rounded-2xl`}>
+          <div className={`flex flex-wrap justify-center ${styles.inputBg} p-1.5 rounded-2xl w-full lg:w-auto`}>
             {(['options', 'compare', 'reimagine'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-4 sm:px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                className={`px-3 sm:px-6 py-2.5 min-h-[40px] rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
                   activeTab === tab 
                     ? `${styles.tabActiveBg} shadow-md ${styles.tabActiveText} scale-105` 
                     : `${styles.text} opacity-40 hover:opacity-100`
@@ -459,13 +459,13 @@ export const RigManagerModal: React.FC<RigManagerModalProps> = ({
             ))}
           </div>
 
-          <button onClick={onClose} className="hidden lg:block absolute top-8 right-8 p-2 rounded-full hover:bg-black/5 transition-all z-20">
+          <button onClick={onClose} aria-label="Close Rig Manager" className="hidden lg:flex items-center justify-center absolute top-8 right-8 min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-black/5 transition-all z-20">
              <CloseIcon className="w-8 h-8" />
           </button>
         </div>
 
         {/* Content Area */}
-        <div className="flex-1 overflow-y-auto p-8 sm:p-10 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-10 custom-scrollbar">
           <AnimatePresence mode="wait">
             {activeTab === 'options' && (
               <motion.div 
@@ -475,7 +475,7 @@ export const RigManagerModal: React.FC<RigManagerModalProps> = ({
                 exit={{ opacity: 0, y: -20 }}
                 className="grid grid-cols-1 md:grid-cols-2 gap-6"
               >
-                <div className={`p-8 rounded-[2rem] sm:rounded-[3rem] border flex flex-col items-center text-center group transition-all ${cStyle}`}>
+                <div className={`p-5 sm:p-8 rounded-3xl sm:rounded-[3rem] border flex flex-col items-center text-center group transition-all ${cStyle}`}>
                   <div className={`w-16 h-16 rounded-3xl text-white flex items-center justify-center shadow-xl mb-6 group-hover:scale-110 transition-transform ${styles.iconBg} ${styles.iconText}`}>
                     <Upload className="w-8 h-8" />
                   </div>

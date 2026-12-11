@@ -19,6 +19,10 @@ import { VST_DATABASE } from './data/vstDatabase';
 import { UAD_DATABASE } from './data/uadDatabase';
 import { pluginsMatch } from './utils/pluginUtils';
 import { DEFAULT_OWNED_XPAND_PRESETS, XPAND_CATEGORIES, XpandPreset } from './data/xpandPresets';
+import { alignSongLengthToEvenGrid, normalizeEvenSectionLengths } from './utils/songGridMath';
+import { runPitchNetExactRemakePipeline } from './utils/exactRemakePipeline';
+import { shouldUsePitchNetRemakePipeline } from './utils/exactRemakeHelpers';
+import { signInWithFirebasePopupOnly, syncFirebaseSessionWithServer, logout as firebaseLogout } from './lib/firebaseAuth';
 
 import { AvianField } from './components/RavenField';
 import { PluginCard } from './components/PluginCard';
@@ -27,6 +31,7 @@ import { HardwareCard } from './components/HardwareCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AudioStemAnalyzerModal } from './components/AudioStemAnalyzerModal';
 import { VocalRepairStudioModal } from './components/VocalRepairStudioModal';
+import { unlockAudioContext } from './utils/mobileAudio';
 const RecipeCard = React.lazy(() => import('./components/RecipeCard').then(m => ({ default: m.RecipeCard })));
 const CritiqueCard = React.lazy(() => import('./components/CritiqueCard').then(m => ({ default: m.CritiqueCard })));
 const Mascot = React.lazy(() => import('./components/Mascot').then(m => ({ default: m.Mascot })));
@@ -762,6 +767,8 @@ const App: React.FC = () => {
   const [fullMidiDuration, setFullMidiDuration] = useState<string>('2:30');
   const [fullMidiKey, setFullMidiKey] = useState<string>('C# Minor');
   const [fullMidiBpm, setFullMidiBpm] = useState<string>('140');
+  const [preferZeroTokenLocal, setPreferZeroTokenLocal] = useState<boolean>(false);
+  const [remakePhaseLabel, setRemakePhaseLabel] = useState<string>('');
   const [critiqueContext, setCritiqueContext] = useState<string>('');
   const [referenceTrack, setReferenceTrack] = useState<string>('');
   const [referenceTrackFile, setReferenceTrackFile] = useState<File | null>(null);
@@ -819,19 +826,23 @@ const App: React.FC = () => {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
   const getTurnstileSiteKey = () => {
+    const hostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
     const isDevOrPreview = 
-      window.location.hostname === 'localhost' || 
-      window.location.hostname.endsWith('.run.app') || 
-      window.location.hostname.includes('webcontainer') ||
-      window.location.hostname.includes('127.0.0.1');
+      hostname === 'localhost' || 
+      hostname === '0.0.0.0' ||
+      hostname.endsWith('.run.app') || 
+      hostname.endsWith('.googleusercontent.com') ||
+      hostname.includes('webcontainer') ||
+      hostname.includes('127.0.0.1');
     
     if (isDevOrPreview) {
-      // Use Cloudflare Turnstile Always Pass testing site key for development/preview
-      return '0x4AAAAAACkH6-i-na5YIlP9';
+      // Cloudflare Turnstile official Always-Pass testing site key for development/preview
+      return '1x00000000000000000000AA';
     }
-    return typeof import.meta.env.VITE_TURNSTILE_SITE_KEY === 'string' 
-      ? import.meta.env.VITE_TURNSTILE_SITE_KEY 
-      : '0x4AAAAAACkH6-i-na5YIlP9';
+    const envSiteKey = typeof import.meta.env.VITE_TURNSTILE_SITE_KEY === 'string'
+      ? import.meta.env.VITE_TURNSTILE_SITE_KEY.trim()
+      : '';
+    return envSiteKey || '0x4AAAAAACkH6-i-na5YIlP9';
   };
 
   const [showConsentModal, setShowConsentModal] = useState(false);
@@ -877,6 +888,70 @@ const App: React.FC = () => {
   };
 
   const startGoogleSignIn = async () => {
+    const hostname = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    const isDevOrPreview =
+      hostname === 'localhost' ||
+      hostname === '0.0.0.0' ||
+      hostname.endsWith('.run.app') ||
+      hostname.endsWith('.googleusercontent.com') ||
+      hostname.includes('webcontainer') ||
+      hostname.includes('127.0.0.1');
+
+    if (isDevOrPreview) {
+      try {
+        setJustSignedIn(true);
+        const { accessToken, idToken } = await signInWithFirebasePopupOnly();
+        const sessionData = await syncFirebaseSessionWithServer(accessToken, idToken);
+        if (sessionData.user) {
+          setUser(sessionData.user);
+          localStorage.setItem('bg_user', JSON.stringify(sessionData.user));
+          if (sessionData.user.termsAccepted) {
+            setHasAcceptedTerms(true);
+            localStorage.setItem('bg_terms_accepted', 'true');
+          }
+          setError(null);
+
+          if (localStorage.getItem('bg_pending_consent') === 'true') {
+            fetchWithDetailedError('/api/auth/accept-terms', { method: 'POST' })
+              .then(() => {
+                localStorage.removeItem('bg_pending_consent');
+                localStorage.setItem('bg_terms_accepted', 'true');
+                setUser(prev => {
+                  if (prev) {
+                    const updated = { ...prev, termsAccepted: true };
+                    localStorage.setItem('bg_user', JSON.stringify(updated));
+                    return updated;
+                  }
+                  return null;
+                });
+                setHasAcceptedTerms(true);
+              })
+              .catch(console.error);
+          } else if (!sessionData.user.termsAccepted && tutorialPhaseRef.current === 'done') {
+            setShowConsentModal(true);
+          }
+
+          fetchWithDetailedError('/api/auth/check-backup')
+            .then(r => r.json())
+            .then(d => {
+              setBackupInfo(d);
+              if (d.hasBackup && tutorialPhaseRef.current === 'done') {
+                setShowRestoreModal(true);
+              }
+            })
+            .catch(() => {});
+
+          await loadTutorialProgressFromCloud(true);
+        }
+        return;
+      } catch (err: any) {
+        setJustSignedIn(false);
+        console.error('[AUTH] Preview Google Sign-In failed:', err);
+        setError(err?.message || 'Failed to sign in with Google.');
+        return;
+      }
+    }
+
     try {
       const response = await fetchWithDetailedError('/api/auth/google/url');
       const { url } = await response.json();
@@ -2936,6 +3011,7 @@ The AI was unable to verify these parameters. Please investigate.`;
   const handleSignOut = async () => {
     try {
       await fetchWithDetailedError('/api/auth/logout', { method: 'POST' });
+      await firebaseLogout().catch(() => {});
       setUser(null);
       localStorage.removeItem('bg_user');
       setIsUserMenuOpen(false);
@@ -5419,11 +5495,10 @@ The AI was unable to verify these parameters. Please investigate.`;
       if (!requireAuth()) return;
 
     let finalGenerationContext = generationContext;
+    const useExactInSearch = false;
     if (inputMode === 'search' && searchQuery.trim()) {
       const modeText = isGangstaVox ? "GangstaVox (Vocals Only / Vocal Chops)" : "BeatGangsta (Beat Recipe)";
-      const dupText = isExactDuplicate 
-        ? "EXACT DUPLICATE MODE (1:1 Remake). Replicate the target song structure, tempo, key signature, chord progression, drum pattern, and mixing template as close to 1:1 as humanly possible."
-        : "TYPE BEAT MODE (Inspired Vibe). Create an original song inspired by the style, vibe, and drum sound selection of " + searchQuery.trim() + ".";
+      const dupText = "TYPE BEAT MODE (Inspired Vibe). Create an original song inspired by the style, vibe, and drum sound selection of " + searchQuery.trim() + ".";
       
       const searchDirectives = `SEARCH DIRECTIVE:
 Search Query: "${searchQuery.trim()}"
@@ -5443,8 +5518,9 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
         finalGenerationContext = finalGenerationContext + (finalGenerationContext ? "\n\n" : "") + `CRITICAL LUNA DIRECTIVE: The user has enabled ${lunaTape.toUpperCase()} TAPE. You MUST include specific settings for the ${lunaTape === 'oxide' ? 'Oxide Tape' : 'Studer A800'} extension on the tracks and busses. Do not ignore this.`;
       }
     }
+      setStemWavsCache(null);
       const response = (inputMode === 'search' && searchQuery.trim())
-        ? await getSongBeatRecommendations(plugins, searchQuery.trim(), analogInstruments, analogHardware, drumKits, excludeAnalog, dawType, starredPlugins, isGangstaVox, i18n.language, isMultiBandMode, generationBPM, finalGenerationContext, isJsfxMode, installedJsfxPacks, xpandPresets, isExactDuplicate)
+        ? await getSongBeatRecommendations(plugins, searchQuery.trim(), analogInstruments, analogHardware, drumKits, excludeAnalog, dawType, starredPlugins, isGangstaVox, i18n.language, isMultiBandMode, generationBPM, finalGenerationContext, isJsfxMode, installedJsfxPacks, xpandPresets, useExactInSearch)
         : await getBeatRecommendations(plugins, analogInstruments, analogHardware, drumKits, excludeAnalog, dawType, starredPlugins, isGangstaVox, i18n.language, isMultiBandMode, generationBPM, finalGenerationContext, isJsfxMode, installedJsfxPacks, xpandPresets);
       clearInterval(progressInterval);
       setGenerationProgress(100);
@@ -5457,7 +5533,7 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
           body: JSON.stringify({
             recipe: response.recipes[0],
             searchQuery: searchQuery.trim(),
-            isExactDuplicate
+            isExactDuplicate: useExactInSearch
           })
         }).catch(() => {});
       }
@@ -5466,7 +5542,7 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
         generatedAt: new Date().toISOString()
       }));
       setHistory(prev => [...newHistory, ...prev].slice(0, 50));
-      logReceipt(inputMode === 'search' ? (isExactDuplicate ? '1:1 Remake' : 'Song Search') : 'Generate Beat Recipe', 10);
+      logReceipt(inputMode === 'search' ? 'Song Search' : 'Generate Beat Recipe', 10);
       setShowFairy(true);
     } catch (err: any) {
       clearInterval(progressInterval);
@@ -5729,14 +5805,25 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
   };
 
   const handleStemsSearch = async () => {
-    if (!requireAuth()) return;
-    if (plugins.length === 0 && !isJsfxMode) return;
-    if (!isVerified) {
+    const activeStems = stems.filter(s => s.file !== null);
+    const usePitchNetPipeline =
+      audioMode === 'full-midi' &&
+      (preferZeroTokenLocal ||
+        shouldUsePitchNetRemakePipeline({
+          audioMode,
+          isExactDuplicate,
+          critiqueContext,
+          referenceTrack,
+          referenceTrackFile,
+        }));
+
+    if (!preferZeroTokenLocal && !requireAuth()) return;
+    if (!usePitchNetPipeline && plugins.length === 0 && !isJsfxMode) return;
+    if (!usePitchNetPipeline && !isVerified) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       setError("Please complete the security verification first.");
       return;
     }
-    const activeStems = stems.filter(s => s.file !== null);
     if (activeStems.length === 0) {
       setError("Please add at least one stem.");
       return;
@@ -5745,6 +5832,80 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
     setLoading(true);
     setAudioAnalysisLoading(true);
     setError(null);
+    setRemakePhaseLabel('');
+
+    if (usePitchNetPipeline) {
+      try {
+        setGenerationProgress(4);
+        const result = await runPitchNetExactRemakePipeline({
+          uploadedStems: activeStems.map(s => ({
+            id: s.id,
+            file: s.file,
+            type: s.type,
+            customType: s.customType,
+          })),
+          referenceFile: referenceTrackFile,
+          referenceTrackName: referenceTrack.trim(),
+          userContext: critiqueContext,
+          isExactRemake: isExactDuplicate,
+          requestedDuration: fullMidiDuration,
+          requestedBpm: fullMidiBpm,
+          requestedKey: fullMidiKey,
+          plugins: plugins.filter(p => p.type !== 'Studio One Function'),
+          analogInstruments,
+          analogHardware,
+          drumKits,
+          excludeAnalog,
+          dawType,
+          starredPlugins,
+          isGangstaVox,
+          language: i18n.language,
+          isJsfxMode,
+          installedJsfxPacks,
+          xpandPresets,
+          preferZeroTokenLocal,
+          onPhaseProgress: (pct, label) => {
+            setGenerationProgress(pct);
+            setRemakePhaseLabel(label);
+          },
+        });
+
+        setStemWavsCache(result.stemWavs);
+        if (result.recipe.gridAlignment) {
+          setFullMidiDuration(result.recipe.gridAlignment.alignedDurationExactClock);
+          setFullMidiBpm(String(result.recipe.gridAlignment.verifiedBpm));
+        }
+        setRecipes([result.recipe]);
+        setCritiques([]);
+        setHistory(prev => [{ ...result.recipe, generatedAt: new Date().toISOString() }, ...prev].slice(0, 50));
+        logReceipt(
+          result.usedAiRefinement
+            ? 'PitchNet Exact Remake (Compact AI)'
+            : 'PitchNet Exact Remake (0 Tokens)',
+          result.usedAiRefinement ? 3 : 0
+        );
+        fetch('/api/last-generated-recipe/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipe: result.recipe,
+            searchQuery: result.recipe.title,
+            isExactDuplicate: true,
+            stemDiagnostics: result.pitchNetStats,
+          }),
+        }).catch(() => {});
+        setShowFairy(true);
+      } catch (pnErr: any) {
+        console.error('PitchNet Exact Remake error:', pnErr);
+        setError(pnErr?.message || 'PitchNet Exact Remake failed while processing your stems.');
+      } finally {
+        setLoading(false);
+        setAudioAnalysisLoading(false);
+        setGenerationProgress(0);
+        setRemakePhaseLabel('');
+      }
+      return;
+    }
 
     const timeoutId = setTimeout(() => {
       // Don't kill loading, just notify user it's taking a while.
@@ -5756,8 +5917,17 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
     const filesToDelete: string[] = [];
 
     try {
+      setStemWavsCache(null);
       // Upload all stems
       const uploadedStems = [];
+      let totalInlineBytes = 0;
+      const MAX_TOTAL_INLINE_BYTES = 1.5 * 1024 * 1024;
+      const isAuthOrKeyUploadError = (err?: string) => {
+        if (!err) return false;
+        const lower = err.toLowerCase();
+        return lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('permission_denied') || lower.includes('no api key available');
+      };
+
       for (let i = 0; i < activeStems.length; i++) {
         const stem = activeStems[i];
         if (!stem.file) continue;
@@ -5787,10 +5957,30 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
         const uploadData = await uploadFileChunked(fileToUpload);
         if (uploadData) {
           if (uploadData.fileId) filesToDelete.push(uploadData.fileId);
+          if (!uploadData.geminiFileUri && isAuthOrKeyUploadError(uploadData.geminiError)) {
+            throw new Error(`Gemini File API upload failed: ${uploadData.geminiError}. Please check GEMINI_API_KEY in Settings > Secrets.`);
+          }
+          let fallbackBase64: string | undefined;
+          if (!uploadData.geminiFileUri && fileToUpload.size <= 1.5 * 1024 * 1024 && (totalInlineBytes + fileToUpload.size) <= MAX_TOTAL_INLINE_BYTES) {
+            try {
+              fallbackBase64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(fileToUpload);
+                reader.onload = () => resolve((reader.result as string).split(',')[1]);
+                reader.onerror = reject;
+              });
+              totalInlineBytes += fileToUpload.size;
+            } catch (bErr) {
+              console.warn(`Failed base64 fallback for ${fileToUpload.name}:`, bErr);
+            }
+          } else if (!uploadData.geminiFileUri) {
+            throw new Error(`Could not register "${fileToUpload.name}" with the Gemini File API${uploadData.geminiError ? ` (${uploadData.geminiError})` : ''}. Inline fallback is disabled for large or multi-stem uploads to prevent exceeding model context limits.`);
+          }
           uploadedStems.push({
             ...stem,
             url: uploadData.url,
             uri: uploadData.geminiFileUri,
+            base64: fallbackBase64,
             mimeType: fileToUpload.type === 'audio/mp3' ? 'audio/mpeg' : (fileToUpload.type || 'audio/mpeg'),
             status: 'ready' as const
           });
@@ -5821,6 +6011,22 @@ MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`
           finalReferenceTrack = refUploadData.url;
           if (refUploadData.fileId) filesToDelete.push(refUploadData.fileId);
           referenceGeminiFileUri = refUploadData.geminiFileUri || null;
+          if (!referenceGeminiFileUri && isAuthOrKeyUploadError(refUploadData.geminiError)) {
+            throw new Error(`Gemini File API upload failed for reference track: ${refUploadData.geminiError}. Please check GEMINI_API_KEY in Settings > Secrets.`);
+          }
+          if (!referenceGeminiFileUri && refFileToUpload.size <= 1.5 * 1024 * 1024 && (totalInlineBytes + refFileToUpload.size) <= MAX_TOTAL_INLINE_BYTES) {
+            try {
+              referenceAudioBase64 = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(refFileToUpload);
+                reader.onload = () => resolve((reader.result as string).split(',')[1]);
+                reader.onerror = reject;
+              });
+              totalInlineBytes += refFileToUpload.size;
+            } catch (bErr) {
+              console.warn('Failed base64 fallback for reference track:', bErr);
+            }
+          }
         }
       }
 
@@ -5884,74 +6090,211 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         console.warn("Failed to compute combined stems physical metrics:", err);
       }
 
-            let critique;
-      if (audioMode === 'album') {
-        critique = await getAlbumMasteringGuide(
-          activePlugins,
+      if (audioMode === 'full-midi') {
+        const fullMidiPromptContext = [
           fullContext,
-          i18n.language,
-          uploadedStems,
-          analogInstruments,
-          analogHardware,
-          starredPlugins,
-          stemsPhysicalMetrics as any,
-          combinedPhysicalMetrics as any,
-          dawType,
-          lunaSumming,
-          lunaTape,
-          user?.email
+          `CRITICAL FULL MIDI STEMS MODE: Target Duration="${fullMidiDuration || 'auto'}", Key="${fullMidiKey || 'auto'}", BPM="${fullMidiBpm || 'auto'}". Verify true BPM from stems and generate complete, Bar-1 grid-locked MIDI stems for all missing drums, 808/bass, harmony, and counter-melodies.`
+        ].filter(Boolean).join('\n\n');
+
+        const maxStemDur = Math.max(
+          0,
+          ...Object.values(stemsPhysicalMetrics).map((m: any) => Number(m?.duration) || 0)
         );
+        const uploadedClipDur = maxStemDur > 0 ? maxStemDur : referencePhysicalMetrics?.duration;
+
+        let midiResponse: any;
+        try {
+          midiResponse = await getAudioBeatRecommendations(
+            activePlugins,
+            referenceAudioBase64,
+            finalReferenceTrack || null,
+            referenceTrackFile?.type === 'audio/mp3' ? 'audio/mpeg' : (referenceTrackFile?.type || 'audio/mpeg'),
+            analogInstruments,
+            analogHardware,
+            drumKits,
+            excludeAnalog,
+            dawType,
+            starredPlugins,
+            isGangstaVox,
+            fullMidiPromptContext,
+            referenceGeminiFileUri,
+            i18n.language,
+            isMultiBandMode,
+            isJsfxMode,
+            installedJsfxPacks,
+            null,
+            null,
+            null,
+            xpandPresets,
+            uploadedStems,
+            stemsPhysicalMetrics as any,
+            {
+              isFullMidiMode: true,
+              requestedDuration: fullMidiDuration,
+              requestedBpm: fullMidiBpm,
+              requestedKey: fullMidiKey,
+            }
+          );
+        } catch (firstErr: any) {
+          const msg = (firstErr?.message || String(firstErr)).toLowerCase();
+          const isNonRetryable =
+            msg.includes('api_key_invalid') ||
+            msg.includes('api key not valid') ||
+            msg.includes('permission_denied') ||
+            msg.includes('unauthorized') ||
+            msg.includes('insufficient_credits') ||
+            msg.includes('quota') ||
+            msg.includes('exceeds') ||
+            msg.includes('token count');
+          if (isNonRetryable) {
+            throw firstErr;
+          }
+          console.warn("Full MIDI multi-stem analysis failed, retrying with compact plugin list...", firstErr);
+          midiResponse = await getAudioBeatRecommendations(
+            activePlugins.slice(0, 30),
+            referenceAudioBase64,
+            finalReferenceTrack || null,
+            referenceTrackFile?.type === 'audio/mp3' ? 'audio/mpeg' : (referenceTrackFile?.type || 'audio/mpeg'),
+            analogInstruments,
+            analogHardware,
+            drumKits,
+            excludeAnalog,
+            dawType,
+            starredPlugins,
+            isGangstaVox,
+            fullMidiPromptContext,
+            referenceGeminiFileUri,
+            i18n.language,
+            false,
+            isJsfxMode,
+            installedJsfxPacks,
+            null,
+            null,
+            null,
+            xpandPresets,
+            uploadedStems,
+            stemsPhysicalMetrics as any,
+            {
+              isFullMidiMode: true,
+              requestedDuration: fullMidiDuration,
+              requestedBpm: fullMidiBpm,
+              requestedKey: fullMidiKey,
+            }
+          );
+        }
+
+        const primaryStem = uploadedStems[0];
+        const fallbackBpm = Number(fullMidiBpm) > 0 ? Number(fullMidiBpm) : 120;
+        const recipesWithGrid: BeatRecipe[] = (midiResponse?.recipes || []).map((r: BeatRecipe) => {
+          const verifiedBpm = Number(r.bpm) >= 30 && Number(r.bpm) <= 320 ? Number(r.bpm) : fallbackBpm;
+          const grid = alignSongLengthToEvenGrid({
+            requestedDurationInput: fullMidiDuration,
+            requestedBpmInput: fullMidiBpm,
+            verifiedBpm,
+            aiSuggestedTotalBars: r.totalBars,
+            uploadedClipDurationSeconds: uploadedClipDur || undefined,
+          });
+          return {
+            ...r,
+            bpm: grid.verifiedBpm,
+            isJsfxMode,
+            detectedSectionLengths: normalizeEvenSectionLengths(r.detectedSectionLengths),
+            totalBars: grid.snappedEvenBars,
+            audioDuration: grid.alignedDurationSeconds,
+            gridAlignment: grid,
+            audioBase64: null,
+            geminiFileUri: primaryStem?.uri || referenceGeminiFileUri || null,
+            mimeType: primaryStem?.mimeType || 'audio/mpeg',
+          };
+        });
+
+        if (recipesWithGrid.length > 0 && recipesWithGrid[0].gridAlignment) {
+          setFullMidiDuration(recipesWithGrid[0].gridAlignment.alignedDurationExactClock);
+          setFullMidiBpm(String(recipesWithGrid[0].gridAlignment.verifiedBpm));
+        }
+
+        const totalSizeMB = activeStems.reduce((acc, stem) => acc + (stem.file?.size || 0), 0) / (1024 * 1024);
+        const stemCost = 10 + (activeStems.length * 2) + Math.ceil(totalSizeMB * 0.5);
+        logReceipt('Full MIDI Stems Generation', stemCost);
+
+        setRecipes(recipesWithGrid);
+        setCritiques([]);
+        const newHistory: HistoryItem[] = recipesWithGrid.map((r: BeatRecipe) => ({
+          ...r,
+          generatedAt: new Date().toISOString()
+        }));
+        setHistory(prev => [...newHistory, ...prev].slice(0, 50));
+        setShowFairy(true);
       } else {
-        critique = await getMixCritique(
-          activePlugins, 
-          null, 
-          null, 
-          'audio/mpeg', 
-          isGangstaVox, 
-          true, 
-          fullContext, 
-          null, 
-          finalReferenceTrack, 
-          referenceAudioBase64, 
-          null, 
-          referenceGeminiFileUri, 
-          i18n.language, 
-          uploadedStems, 
-          analogInstruments, 
-          analogHardware, 
-          isBusMode, 
-          isMultiBandMode, 
-          isMasterMode, 
-          isJsfxMode, 
-          installedJsfxPacks, 
-          starredPlugins,
-          undefined,
-          undefined,
-          stemsPhysicalMetrics as any,
-          dawType,
-          lunaSumming,
-          lunaTape,
-          user?.email
-        );
+        let critique;
+        if (audioMode === 'album') {
+          critique = await getAlbumMasteringGuide(
+            activePlugins,
+            fullContext,
+            i18n.language,
+            uploadedStems,
+            analogInstruments,
+            analogHardware,
+            starredPlugins,
+            stemsPhysicalMetrics as any,
+            combinedPhysicalMetrics as any,
+            dawType,
+            lunaSumming,
+            lunaTape,
+            user?.email
+          );
+        } else {
+          critique = await getMixCritique(
+            activePlugins, 
+            null, 
+            null, 
+            'audio/mpeg', 
+            isGangstaVox, 
+            true, 
+            fullContext, 
+            null, 
+            finalReferenceTrack, 
+            referenceAudioBase64, 
+            null, 
+            referenceGeminiFileUri, 
+            i18n.language, 
+            uploadedStems, 
+            analogInstruments, 
+            analogHardware, 
+            isBusMode, 
+            isMultiBandMode, 
+            isMasterMode, 
+            isJsfxMode, 
+            installedJsfxPacks, 
+            starredPlugins,
+            undefined,
+            undefined,
+            stemsPhysicalMetrics as any,
+            dawType,
+            lunaSumming,
+            lunaTape,
+            user?.email
+          );
+        }
+        critique.id = Math.random().toString(36).substr(2, 9);
+        critique.isMasterMode = isMasterMode;
+        critique.isJsfxMode = isJsfxMode;
+        critique.audioBase64 = null;
+        critique.mimeType = 'audio/mpeg';
+
+        // Charge user for stems (base cost + per file + per MB)
+        const totalSizeMB = activeStems.reduce((acc, stem) => acc + (stem.file?.size || 0), 0) / (1024 * 1024);
+        const stemCost = 10 + (activeStems.length * 2) + Math.ceil(totalSizeMB * 0.5);
+        logReceipt(audioMode === 'album' ? 'Album Mastering Analysis' : 'Stems Mix Critique', stemCost);
+
+        setCritiques([critique]);
+        setAudioMode('critique');
+        setCritiqueContext('');
+        setReferenceTrack('');
+        setReferenceTrackFile(null);
+        // Wait to clear stems so that DAWProject export can retain the locally uploaded files.
+        // setStems(prev => prev.map(s => ({ ...s, file: null, status: 'empty' as const, mimeType: '' })));
       }
-      critique.id = Math.random().toString(36).substr(2, 9);
-      critique.isMasterMode = isMasterMode;
-      critique.isJsfxMode = isJsfxMode;
-      critique.audioBase64 = null;
-      critique.mimeType = 'audio/mpeg';
-
-      // Charge user for stems (base cost + per file + per MB)
-      const totalSizeMB = activeStems.reduce((acc, stem) => acc + (stem.file?.size || 0), 0) / (1024 * 1024);
-      const stemCost = 10 + (activeStems.length * 2) + Math.ceil(totalSizeMB * 0.5);
-      logReceipt(audioMode === 'album' ? 'Album Mastering Analysis' : 'Stems Mix Critique', stemCost);
-
-      setCritiques([critique]);
-      setAudioMode('critique');
-      setCritiqueContext('');
-      setReferenceTrack('');
-      setReferenceTrackFile(null);
-      // Wait to clear stems so that DAWProject export can retain the locally uploaded files.
-      // setStems(prev => prev.map(s => ({ ...s, file: null, status: 'empty' as const, mimeType: '' })));
       
       // Do not auto-backup critiques when freshly analyzed, only when saved to vault
       /*
@@ -5961,9 +6304,15 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
       */
     } catch (err: any) {
       console.error("Failed to analyze stems:", err);
-      if (err?.message?.includes("INSUFFICIENT_CREDITS") || err?.message?.includes("402")) {
-        setCreditError(err.message);
+      const errMsg = err?.message || String(err || "");
+      const lowerMsg = errMsg.toLowerCase();
+      if (lowerMsg.includes("insufficient_credits") || lowerMsg.includes("402")) {
+        setCreditError(errMsg);
         setShowBuyCreditsModal(true);
+      } else if (lowerMsg.includes("api_key_invalid") || lowerMsg.includes("api key not valid") || lowerMsg.includes("permission_denied")) {
+        setError("Gemini API key is invalid or unauthorized. Please verify GEMINI_API_KEY in Settings > Secrets.");
+      } else if (lowerMsg.includes("exceeds") || lowerMsg.includes("token count") || lowerMsg.includes("context limit")) {
+        setError("The uploaded stems and prompt exceeded the model context limit. Try shorter/fewer stems or ensure Gemini File API upload is enabled.");
       } else {
         setError("Failed to analyze stems. Please try again.");
       }
@@ -6005,10 +6354,21 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
   };
 
   const handleAudioSearch = async (file: File | null, linkUrl?: string) => {
-    if (!requireAuth()) return;
+    const usePitchNetSingleOrRef =
+      audioMode === 'full-midi' &&
+      (preferZeroTokenLocal ||
+        shouldUsePitchNetRemakePipeline({
+          audioMode,
+          isExactDuplicate,
+          critiqueContext,
+          referenceTrack: linkUrl || referenceTrack,
+          referenceTrackFile: file ?? referenceTrackFile,
+        }));
+
+    if (!preferZeroTokenLocal && !requireAuth()) return;
     
-    if (plugins.length === 0 && !isJsfxMode) return;
-    if (!isVerified) {
+    if (!usePitchNetSingleOrRef && plugins.length === 0 && !isJsfxMode) return;
+    if (!usePitchNetSingleOrRef && !isVerified) {
       window.scrollTo({ top: 0, behavior: "smooth" });
       setError("Please complete the security verification first.");
       return;
@@ -6017,13 +6377,18 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
     let processFile: File | null = null;
     let processRecreateFile: File | null = null;
 
-    if (audioMode === 'recipe' || audioMode === 'full-midi') {
+    if (audioMode === 'recipe') {
       processFile = vibeFile;
       processRecreateFile = recreateForFile;
       if (!processFile && !processRecreateFile) {
-        setError(audioMode === 'full-midi' 
-          ? "Please upload an audio file (either drop a reference track or drop your own track to replace the beat)." 
-          : "Please upload at least one audio file to analyze.");
+        setError("Please upload at least one audio file to analyze.");
+        return;
+      }
+    } else if (audioMode === 'full-midi') {
+      processFile = file ?? vibeFile;
+      processRecreateFile = recreateForFile;
+      if (!processFile && !processRecreateFile && !linkUrl) {
+        setError("Please upload your stems or provide a reference track.");
         return;
       }
     } else {
@@ -6064,6 +6429,67 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
     setLoading(true);
     setAudioAnalysisLoading(true);
     setError(null);
+    setRemakePhaseLabel('');
+
+    if (usePitchNetSingleOrRef && (processFile || processRecreateFile)) {
+      try {
+        setGenerationProgress(5);
+        const primaryAudio = processFile || processRecreateFile;
+        const result = await runPitchNetExactRemakePipeline({
+          uploadedStems: primaryAudio
+            ? [{ id: 'single-ref', file: primaryAudio, type: 'Instrumental Mixdown' }]
+            : [],
+          referenceFile: processFile && processRecreateFile ? processRecreateFile : null,
+          referenceTrackName: linkUrl || referenceTrack.trim(),
+          userContext: critiqueContext,
+          isExactRemake: isExactDuplicate,
+          requestedDuration: fullMidiDuration,
+          requestedBpm: fullMidiBpm,
+          requestedKey: fullMidiKey,
+          plugins: plugins.filter(p => p.type !== 'Studio One Function'),
+          analogInstruments,
+          analogHardware,
+          drumKits,
+          excludeAnalog,
+          dawType,
+          starredPlugins,
+          isGangstaVox,
+          language: i18n.language,
+          isJsfxMode,
+          installedJsfxPacks,
+          xpandPresets,
+          preferZeroTokenLocal,
+          onPhaseProgress: (pct, label) => {
+            setGenerationProgress(pct);
+            setRemakePhaseLabel(label);
+          },
+        });
+        setStemWavsCache(result.stemWavs);
+        if (result.recipe.gridAlignment) {
+          setFullMidiDuration(result.recipe.gridAlignment.alignedDurationExactClock);
+          setFullMidiBpm(String(result.recipe.gridAlignment.verifiedBpm));
+        }
+        setRecipes([result.recipe]);
+        setCritiques([]);
+        setHistory(prev => [{ ...result.recipe, generatedAt: new Date().toISOString() }, ...prev].slice(0, 50));
+        logReceipt(
+          result.usedAiRefinement
+            ? 'PitchNet Reference Remake (Compact AI)'
+            : 'PitchNet Reference Remake (0 Tokens)',
+          result.usedAiRefinement ? 3 : 0
+        );
+        setShowFairy(true);
+      } catch (pnErr: any) {
+        console.error('PitchNet audio remake failed:', pnErr);
+        setError(pnErr?.message || 'Failed to split stems and run PitchNet on this audio.');
+      } finally {
+        setLoading(false);
+        setAudioAnalysisLoading(false);
+        setGenerationProgress(0);
+        setRemakePhaseLabel('');
+      }
+      return;
+    }
 
     // Warn user but do not stop loading if it crosses 15 minutes.
     const timeoutId = setTimeout(() => {
@@ -6077,6 +6503,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
     let referencePhysicalMetrics: any = undefined;
 
     try {
+      setStemWavsCache(null);
       const fileToBase64 = (file: File): Promise<string> => {
         return new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -6515,6 +6942,28 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
         const audioDur = physicalMetrics?.duration || referencePhysicalMetrics?.duration;
         const recipesWithAudio = response.recipes.map(r => {
+          if (audioMode === 'full-midi') {
+            const fallbackBpm = Number(fullMidiBpm) > 0 ? Number(fullMidiBpm) : 120;
+            const verifiedBpm = Number(r.bpm) >= 30 && Number(r.bpm) <= 320 ? Number(r.bpm) : fallbackBpm;
+            const grid = alignSongLengthToEvenGrid({
+              requestedDurationInput: fullMidiDuration,
+              requestedBpmInput: fullMidiBpm,
+              verifiedBpm,
+              aiSuggestedTotalBars: r.totalBars,
+              uploadedClipDurationSeconds: audioDur || undefined,
+            });
+            return {
+              ...r,
+              bpm: grid.verifiedBpm,
+              detectedSectionLengths: normalizeEvenSectionLengths(r.detectedSectionLengths),
+              audioDuration: grid.alignedDurationSeconds,
+              totalBars: grid.snappedEvenBars,
+              gridAlignment: grid,
+              audioBase64: audioBase64 || recreateBase64,
+              geminiFileUri: geminiFileUri || recreateFileUri,
+              mimeType: mimeType || recreateMimeType || 'audio/mpeg'
+            };
+          }
           const totalBars = audioDur && r.bpm 
             ? Math.ceil((audioDur * r.bpm) / 240) 
             : undefined;
@@ -6527,6 +6976,11 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             mimeType: mimeType || recreateMimeType || 'audio/mpeg'
           };
         });
+
+        if (audioMode === 'full-midi' && recipesWithAudio.length > 0 && recipesWithAudio[0].gridAlignment) {
+          setFullMidiDuration(recipesWithAudio[0].gridAlignment.alignedDurationExactClock);
+          setFullMidiBpm(String(recipesWithAudio[0].gridAlignment.verifiedBpm));
+        }
         
         setRecipes(recipesWithAudio);
         setCritiques([]);
@@ -6871,30 +7325,30 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
   }
 
   return (
-    <div className={`min-h-[100dvh] w-full overflow-x-hidden transition-colors duration-700 flex flex-col ${themeClasses} font-sans selection:bg-sky-200 pb-20 sm:pb-0`}>
+      <div className={`min-h-[100dvh] w-full overflow-x-hidden transition-colors duration-700 flex flex-col ${themeClasses} font-sans selection:bg-sky-200 pb-32 sm:pb-0`}>
       <AnimatePresence>
         {showWelcomeSplash && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[3000000] flex items-center justify-center bg-black/80 backdrop-blur-md"
+            className="fixed inset-0 z-[3000000] flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
           >
             <motion.div
               initial={{ scale: 0.8, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.8, y: 20 }}
-              className="text-center p-8 rounded-3xl bg-white/10 border border-white/20 shadow-2xl"
+              className="text-center p-6 sm:p-8 rounded-3xl bg-white/10 border border-white/20 shadow-2xl max-w-md w-full"
             >
               <div className="mb-6 flex justify-center">
                 <div className="p-4 rounded-full bg-sky-500/20 text-sky-400">
                   {showWelcomeSplash === 'back' ? <Rocket className="w-12 h-12" /> : <Sparkles className="w-12 h-12" />}
                 </div>
               </div>
-              <h2 className="text-3xl font-black uppercase tracking-widest text-white mb-2">
+              <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-widest text-white mb-2">
                 {showWelcomeSplash === 'back' ? t('welcome_back') : t('welcome_to_beatgangsta')}
               </h2>
-              <p className="text-sky-200/70 font-medium">
+              <p className="text-sky-200/70 font-medium text-sm">
                 {showWelcomeSplash === 'back' 
                   ? t('resuming_session') 
                   : t('setting_up_assistant')}
@@ -6917,7 +7371,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
           </motion.div>
         )}
       </AnimatePresence>
-      <div className={`h-8 flex items-center justify-between px-3 text-[11px] font-bold select-none backdrop-blur-md border-b transition-all duration-500 z-[100] ${theme === 'coldest' ? 'bg-white/30 text-[#0c4a6e] border-white/20' : 'bg-black/40 text-red-100 border-red-900/30'}`}>
+      <div className={`min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 px-3 py-1 text-[11px] font-bold select-none backdrop-blur-md border-b transition-all duration-500 z-[100] ${theme === 'coldest' ? 'bg-white/30 text-[#0c4a6e] border-white/20' : 'bg-black/40 text-red-100 border-red-900/30'}`}>
         <div className="flex items-center gap-2 relative">
           <button 
             id="btn-menu"
@@ -7135,10 +7589,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             </>
           )}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4 shrink-0">
           <button
             onClick={() => setShowStatusPage(true)}
-            className={`group flex items-center justify-center gap-2 px-3 py-1.5 rounded-full shadow-lg transition-all active:scale-95 border ${mainBlurClass} ${themedBtnClasses}`}
+            className={`group flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-full shadow-lg transition-all active:scale-95 border ${mainBlurClass} ${themedBtnClasses}`}
             title="System Status"
           >
             <div className={`w-2 h-2 rounded-full animate-pulse ${
@@ -7153,11 +7607,11 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
           <button
             onClick={() => setShowInternationalizationModal(true)}
-            className={`group flex items-center justify-center gap-2 px-3 py-1.5 rounded-full shadow-lg transition-all active:scale-95 border ${mainBlurClass} ${themedBtnClasses}`}
+            className={`group flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] rounded-full shadow-lg transition-all active:scale-95 border whitespace-nowrap ${mainBlurClass} ${themedBtnClasses}`}
             title={t('select_language')}
           >
             <Globe className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] leading-none">
+            <span className="text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em] leading-none">
               {i18n.language.toUpperCase()} | {currentCountry}
             </span>
           </button>
@@ -7568,7 +8022,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <React.Suspense fallback={null}>
               <CloudSyncModal
@@ -7594,7 +8048,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <React.Suspense fallback={null}>
               <SampleVaultModal
@@ -7620,7 +8074,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[150] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[150] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <Vault 
                 theme={theme === 'chef-mode' ? 'coldest' : theme} 
@@ -7713,7 +8167,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <React.Suspense fallback={null}>
               <RecipeViewerModal 
@@ -7739,7 +8193,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <React.Suspense fallback={null}>
               <CollaborationModal 
@@ -7786,23 +8240,24 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
       )}
 
       {showPasteModal && (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
-          <div className={`w-full max-w-2xl p-8 sm:p-10 rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}>
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/90 backdrop-blur-md p-2.5 sm:p-4">
+          <div className={`w-full max-w-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-10 rounded-3xl sm:rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}>
             <button 
               onClick={() => setShowPasteModal(false)}
-              className={`absolute top-6 right-6 p-2 rounded-full transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
+              aria-label="Close Paste Modal"
+              className={`absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
             >
-              <X className="w-5 h-5 opacity-50 hover:opacity-100" />
+              <X className="w-5 h-5 opacity-60 hover:opacity-100" />
             </button>
-            <div className="text-center mb-8">
-              <h2 className={`text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('paste_plugin_list')}</h2>
+            <div className="text-center mb-5 sm:mb-8 pr-8">
+              <h2 className={`text-2xl sm:text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('paste_plugin_list')}</h2>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-[0.2em] mt-1">{t('one_plugin_per_line')}</p>
             </div>
             <textarea 
               value={csvInput}
               onChange={(e) => setCsvInput(e.target.value)}
               placeholder={"Waves - CLA-76\nFabFilter - Pro-Q 3\nSoundtoys - Decapitator"}
-              className={`w-full h-64 p-6 rounded-3xl text-sm font-medium focus:outline-none transition-all border-2 mb-6 ${theme === 'coldest' ? 'bg-slate-50 border-slate-100 focus:border-sky-400 text-slate-900' : theme === 'chef-mode' ? 'bg-orange-50/50 border-orange-100 focus:border-orange-400 text-slate-900' : 'bg-black/40 border-white/10 focus:border-white/30 text-white'}`}
+              className={`w-full h-44 sm:h-64 p-4 sm:p-6 rounded-2xl sm:rounded-3xl text-sm font-medium focus:outline-none transition-all border-2 mb-5 sm:mb-6 ${theme === 'coldest' ? 'bg-slate-50 border-slate-100 focus:border-sky-400 text-slate-900' : theme === 'chef-mode' ? 'bg-orange-50/50 border-orange-100 focus:border-orange-400 text-slate-900' : 'bg-black/40 border-white/10 focus:border-white/30 text-white'}`}
             />
             <button 
               onClick={async () => {
@@ -7812,7 +8267,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 }
               }}
               disabled={!csvInput.trim() || !isVerified}
-              className={`w-full py-5 rounded-full font-black text-xs uppercase tracking-[0.3em] shadow-xl active:scale-95 transition-all disabled:opacity-50 ${theme === 'coldest' ? 'bg-sky-500 text-white hover:bg-sky-600' : theme === 'chef-mode' ? 'bg-orange-500 text-white hover:bg-orange-600' : 'bg-white text-black hover:bg-gray-100'}`}
+              className={`w-full min-h-[48px] py-4 sm:py-5 rounded-full font-black text-xs uppercase tracking-[0.25em] sm:tracking-[0.3em] shadow-xl active:scale-95 transition-all disabled:opacity-50 ${theme === 'coldest' ? 'bg-sky-500 text-white hover:bg-sky-600' : theme === 'chef-mode' ? 'bg-orange-500 text-white hover:bg-orange-600' : 'bg-white text-black hover:bg-gray-100'}`}
             >
               {isVerified ? t('analyze_list') : t('verify_below_first')}
             </button>
@@ -7822,29 +8277,29 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
       {/* Passcode Modal */}
       {showPasscodeModal && (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
-          <div className="w-full max-w-md bg-red-950 border-4 border-red-600 rounded-[3rem] p-10 shadow-[0_0_80px_rgba(239,68,68,0.4)] space-y-8 relative overflow-hidden">
-            <div className="absolute -top-10 -right-10 w-40 h-40 bg-red-600/20 rounded-full blur-3xl" />
-            <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-red-600/20 rounded-full blur-3xl" />
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/90 backdrop-blur-md p-2.5 sm:p-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-red-950 border-4 border-red-600 rounded-3xl sm:rounded-[3rem] p-5 sm:p-10 shadow-[0_0_80px_rgba(239,68,68,0.4)] space-y-6 sm:space-y-8 relative">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-red-600/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-red-600/20 rounded-full blur-3xl pointer-events-none" />
             
-            <div className="text-center space-y-3 relative z-10">
-              <div className="text-5xl animate-bounce">🐦</div>
-              <h2 className="text-3xl font-black text-white uppercase tracking-tighter italic">{t('crazy_bird_protocol')}</h2>
+            <div className="text-center space-y-2.5 relative z-10">
+              <div className="text-4xl sm:text-5xl animate-bounce">🐦</div>
+              <h2 className="text-2xl sm:text-3xl font-black text-white uppercase tracking-tighter italic">{t('crazy_bird_protocol')}</h2>
               <p className="text-[10px] font-black text-red-400 uppercase tracking-[0.2em]">{t('enter_secret_bird')}</p>
             </div>
 
-            <div className="flex justify-center gap-3 relative z-10">
+            <div className="flex justify-center gap-1.5 sm:gap-3 relative z-10">
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <div 
                   key={i}
-                  className={`w-12 h-16 rounded-2xl border-4 flex items-center justify-center text-2xl font-black transition-all ${passcode.length > i ? 'border-red-500 bg-red-600 text-white shadow-[0_0_20px_rgba(239,68,68,0.5)]' : 'border-red-900/50 text-red-900/30'}`}
+                  className={`w-10 h-13 sm:w-12 sm:h-16 rounded-xl sm:rounded-2xl border-2 sm:border-4 flex items-center justify-center text-xl sm:text-2xl font-black transition-all ${passcode.length > i ? 'border-red-500 bg-red-600 text-white shadow-[0_0_20px_rgba(239,68,68,0.5)]' : 'border-red-900/50 text-red-900/30'}`}
                 >
                   {passcode.length > i ? '🐦' : ''}
                 </div>
               ))}
             </div>
 
-            <div className="grid grid-cols-3 gap-4 relative z-10">
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 relative z-10">
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '✓'].map((val) => (
                 <button
                   key={val.toString()}
@@ -7853,7 +8308,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                     else if (val === '✓') handlePasscodeSubmit();
                     else if (passcode.length < 6) setPasscode(prev => prev + val);
                   }}
-                  className={`h-16 rounded-3xl font-black text-2xl transition-all active:scale-95 flex items-center justify-center ${
+                  className={`h-14 sm:h-16 rounded-2xl sm:rounded-3xl font-black text-xl sm:text-2xl transition-all active:scale-95 flex items-center justify-center ${
                     typeof val === 'number' 
                       ? 'bg-red-900/20 text-white border-2 border-red-800/50 hover:bg-red-600 hover:border-red-400' 
                       : val === 'C' 
@@ -7868,7 +8323,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
             <button 
               onClick={() => setShowPasscodeModal(false)}
-              className="w-full py-4 text-[11px] font-black uppercase tracking-[0.4em] text-red-500/50 hover:text-white transition-all relative z-10"
+              className="w-full min-h-[44px] py-3 sm:py-4 text-[11px] font-black uppercase tracking-[0.35em] sm:tracking-[0.4em] text-red-500/70 hover:text-white transition-all relative z-10"
             >
               Abort Flight
             </button>
@@ -7877,12 +8332,12 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
       )}
 
       {m_act && (
-        <div className="fixed bottom-4 left-4 z-[100] px-4 py-2 bg-emerald-500 text-black text-[10px] font-black uppercase tracking-widest rounded-full shadow-[0_0_20px_rgba(16,185,129,0.5)] animate-pulse">
+        <div className="fixed bottom-[76px] sm:bottom-4 left-3 sm:left-4 z-[95] px-3 sm:px-4 py-1.5 sm:py-2 bg-emerald-500 text-black text-[10px] font-black uppercase tracking-widest rounded-full shadow-[0_0_20px_rgba(16,185,129,0.5)] animate-pulse">
           {_d('TWFzdGVyIE1vZGUgQWN0aXZl')}
         </div>
       )}
 
-      <div className="fixed bottom-4 right-4 z-[100]">
+      <div className="hidden sm:block fixed bottom-4 right-4 z-[100]">
         <SystemStatus onClick={() => window.location.href = 'https://status.beatgangsta.com'} />
       </div>
 
@@ -7893,20 +8348,20 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
             transition={{ duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
-            className="fixed inset-0 z-[300] flex items-center justify-center p-6 bg-black/80 backdrop-blur-xl"
+            className="fixed inset-0 z-[300] flex items-center justify-center p-2.5 sm:p-6 bg-black/80 backdrop-blur-xl"
           >
-             <div className="text-center p-8 sm:p-10 bg-[#001a14] rounded-[3rem] border-4 border-emerald-500 shadow-[0_0_80px_rgba(16,185,129,0.4)] max-w-lg w-full">
+             <div className="text-center p-6 sm:p-10 max-h-[92dvh] overflow-y-auto bg-[#001a14] rounded-3xl sm:rounded-[3rem] border-4 border-emerald-500 shadow-[0_0_80px_rgba(16,185,129,0.4)] max-w-lg w-full">
                 <div className="mb-6 flex justify-center">
                   <Logo size={80} grillStyle={'diamond'} knifeStyle={'standard'} duragStyle={'dragonball-purple'} theme={'coldest'} showSparkles={true} pendantStyle={'none'} chainStyle={'none'} />
                 </div>
-                <h2 className="text-3xl sm:text-4xl font-black text-emerald-400 tracking-tighter mb-3 uppercase italic">Master Mode Unlocked!</h2>
+                <h2 className="text-2xl sm:text-4xl font-black text-emerald-400 tracking-tighter mb-3 uppercase italic">Master Mode Unlocked!</h2>
                 <p className="text-base sm:text-lg font-bold text-emerald-100 mb-4 tracking-tight">You've unlocked the Purple Silk Durag and Sound Ninja Style!</p>
                 <p className="text-xs font-medium text-emerald-300/70 mb-8 leading-relaxed">
                   Cycle through your <span className="font-black text-emerald-300">Durags</span> to find the Purple Silk or Sound Ninja.
                 </p>
                 <button 
                   onClick={() => setShowMasterModeModal(false)}
-                  className="bg-emerald-500 text-black font-black px-10 py-4 rounded-full shadow-lg uppercase tracking-[0.2em] text-[10px] sm:text-xs hover:scale-105 transition-all active:scale-95"
+                  className="bg-emerald-500 text-black font-black min-h-[48px] px-8 sm:px-10 py-3.5 sm:py-4 rounded-full shadow-lg uppercase tracking-[0.2em] text-[10px] sm:text-xs hover:scale-105 transition-all active:scale-95"
                 >
                   {t('enter_master_mode')}
                 </button>
@@ -7921,46 +8376,47 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2.5 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <motion.div 
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className={`w-full max-w-md p-10 rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}
+              className={`w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-10 rounded-3xl sm:rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}
             >
               <button 
                 onClick={() => setShowModeInfo(false)}
-                className={`absolute top-6 right-6 p-2 rounded-full transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
+                aria-label="Close Mode Info"
+                className={`absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
               >
-                <X className="w-5 h-5 opacity-50 hover:opacity-100" />
+                <X className="w-5 h-5 opacity-60 hover:opacity-100" />
               </button>
-              <div className="text-center mb-8">
-                <h2 className={`text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('mode_select')}</h2>
+              <div className="text-center mb-5 sm:mb-8 pr-6">
+                <h2 className={`text-2xl sm:text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('mode_select')}</h2>
                 <p className="text-xs font-bold text-slate-500 uppercase tracking-[0.2em] mt-1">{t('choose_your_workflow')}</p>
               </div>
-              <div className="space-y-6">
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                  <h3 className={`text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+              <div className="space-y-4 sm:space-y-6">
+                <div className={`p-4 sm:p-6 rounded-2xl sm:rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                  <h3 className={`text-base sm:text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                     🎹 BeatGangsta
                   </h3>
-                  <p className={`text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
+                  <p className={`text-xs sm:text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
                     {t('beatgangsta_mode_desc')}
                     <br/><br/>
                     <span className="font-bold text-orange-500">{t('pro_tip')}</span> {t('gangstavox_pro_tip')}
                   </p>
                 </div>
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                  <h3 className={`text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+                <div className={`p-4 sm:p-6 rounded-2xl sm:rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                  <h3 className={`text-base sm:text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                     🎤 GangstaVox
                   </h3>
-                  <p className={`text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
+                  <p className={`text-xs sm:text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
                     {t('gangstavox_mode_desc')}
                   </p>
                 </div>
                 <button 
                   onClick={() => setShowModeInfo(false)}
-                  className={`w-full py-4 rounded-full font-black text-xs uppercase tracking-widest shadow-lg active:scale-95 transition-all ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-800 text-white' : 'bg-white text-black'}`}
+                  className={`w-full min-h-[48px] py-3.5 sm:py-4 rounded-full font-black text-xs uppercase tracking-widest shadow-lg active:scale-95 transition-all ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-800 text-white' : 'bg-white text-black'}`}
                 >
                   {t('got_it')}
                 </button>
@@ -7976,52 +8432,53 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2.5 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
             <motion.div 
               initial={{ scale: 0.9, y: 20 }}
               animate={{ scale: 1, y: 0 }}
               exit={{ scale: 0.9, y: 20 }}
-              className={`w-full max-w-md p-10 rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}
+              className={`w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-10 rounded-3xl sm:rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white border-sky-100' : theme === 'chef-mode' ? 'bg-white border-orange-100' : 'bg-[#111] text-white border-white/10'}`}
             >
               <button 
                 onClick={() => setShowInputModeInfo(false)}
-                className={`absolute top-6 right-6 p-2 rounded-full transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
+                aria-label="Close Input Mode Info"
+                className={`absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 rounded-full flex items-center justify-center transition-colors ${theme === 'coldest' || theme === 'chef-mode' ? 'hover:bg-slate-100' : 'hover:bg-white/10'}`}
               >
-                <X className="w-5 h-5 opacity-50 hover:opacity-100" />
+                <X className="w-5 h-5 opacity-60 hover:opacity-100" />
               </button>
-              <div className="text-center mb-8">
-                <h2 className={`text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>Input Mode</h2>
+              <div className="text-center mb-5 sm:mb-8 pr-6">
+                <h2 className={`text-2xl sm:text-3xl font-black tracking-tighter ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>Input Mode</h2>
                 <p className="text-xs font-bold text-slate-500 uppercase tracking-[0.2em] mt-1">Choose how to generate recipes</p>
               </div>
-              <div className="space-y-4 max-h-[60vh] overflow-y-auto no-scrollbar pb-6 px-1">
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                  <h3 className={`text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+              <div className="space-y-3 sm:space-y-4 max-h-[62dvh] overflow-y-auto no-scrollbar pb-4 px-1">
+                <div className={`p-4 sm:p-6 rounded-2xl sm:rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                  <h3 className={`text-base sm:text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                     🎲 Random Recipes
                   </h3>
-                  <p className={`text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
+                  <p className={`text-xs sm:text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
                     Generate a recipe completely at random based on your currently selected mode (BeatGangsta or GangstaVox). Great for when you need quick, unexpected inspiration.
                   </p>
                 </div>
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                  <h3 className={`text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+                <div className={`p-4 sm:p-6 rounded-2xl sm:rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                  <h3 className={`text-base sm:text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                     🔍 Search Options
                   </h3>
-                  <p className={`text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
+                  <p className={`text-xs sm:text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
                     Type in specific keywords, artist names, or song titles. We'll analyze your search and generate a recipe tailored to that exact vibe or style.
                   </p>
                 </div>
-                <div className={`p-6 rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
-                  <h3 className={`text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+                <div className={`p-4 sm:p-6 rounded-2xl sm:rounded-3xl border ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'}`}>
+                  <h3 className={`text-base sm:text-lg font-black mb-2 flex items-center gap-2 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                     📎 Upload Files
                   </h3>
-                  <p className={`text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
+                  <p className={`text-xs sm:text-sm font-medium ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/70'}`}>
                     Upload audio files or stems. We'll analyze the sonic characteristics of your audio and generate a recipe or provide a mix critique based on what we hear.
                   </p>
                 </div>
                 <button 
                   onClick={() => setShowInputModeInfo(false)}
-                  className={`w-full mt-4 py-4 rounded-full font-black text-xs uppercase tracking-widest shadow-lg active:scale-95 transition-all ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-800 text-white' : 'bg-white text-black'}`}
+                  className={`w-full mt-2 min-h-[48px] py-3.5 sm:py-4 rounded-full font-black text-xs uppercase tracking-widest shadow-lg active:scale-95 transition-all ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-slate-800 text-white' : 'bg-white text-black'}`}
                 >
                   {t('got_it')}
                 </button>
@@ -8048,27 +8505,34 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[250] flex items-center justify-center p-6 bg-black/80 backdrop-blur-xl"
+            className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-6 bg-black/80 backdrop-blur-xl"
           >
-             <div className="bg-[#111] border-2 border-yellow-500/30 p-10 rounded-[4rem] text-center shadow-[0_0_50px_rgba(234,179,8,0.2)] flex flex-col md:flex-row items-center gap-12 max-w-4xl w-full">
-                <div className="flex flex-col items-center gap-6 flex-1">
-                  <h2 className="text-2xl font-black text-white uppercase tracking-tighter italic">Forge Your Blade</h2>
+             <div className="bg-[#111] border-2 border-yellow-500/30 p-5 sm:p-10 max-h-[92dvh] overflow-y-auto rounded-3xl sm:rounded-[4rem] text-center shadow-[0_0_50px_rgba(234,179,8,0.2)] flex flex-col md:flex-row items-center gap-5 sm:gap-12 max-w-4xl w-full relative">
+                <button
+                  onClick={() => setShowSaberPicker(false)}
+                  aria-label="Close Blade Picker"
+                  className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 text-white/60 hover:text-white hover:bg-white/10 rounded-full transition-all flex items-center justify-center"
+                >
+                  <X size={22} />
+                </button>
+                <div className="flex flex-col items-center gap-4 sm:gap-6 flex-1 w-full">
+                  <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tighter italic">Forge Your Blade</h2>
                   <div className="custom-color-picker flex justify-center">
                     <CustomColorWheel 
                       color={saberColor} 
                       onChange={setSaberColor}
-                      size={240}
+                      size={200}
                     />
                   </div>
                   <button 
                     onClick={() => setShowSaberPicker(false)}
-                    className="bg-yellow-500 text-black font-black px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all w-full"
+                    className="bg-yellow-500 text-black font-black min-h-[44px] px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all w-full max-w-xs"
                   >
                     Ignite Blade
                   </button>
                 </div>
-                <div className="bg-black/40 p-8 rounded-[3rem] border border-white/5 flex-1 flex items-center justify-center min-h-[300px]">
-                  <Logo size={240} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} />
+                <div className="bg-black/40 p-5 sm:p-8 rounded-3xl sm:rounded-[3rem] border border-white/5 flex-1 flex items-center justify-center min-h-[180px] sm:min-h-[300px] w-full">
+                  <Logo size={200} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} />
                 </div>
              </div>
           </motion.div>
@@ -8081,40 +8545,41 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[250] flex items-center justify-center p-6 bg-black/80 backdrop-blur-xl"
+            className="fixed inset-0 z-[250] flex items-center justify-center p-2.5 sm:p-6 bg-black/80 backdrop-blur-xl"
           >
-             <div className="bg-[#111] border-2 border-sky-500/30 p-10 rounded-[4rem] text-center shadow-[0_0_50px_rgba(14,165,233,0.2)] flex flex-col md:flex-row items-center gap-12 max-w-4xl w-full relative">
+             <div className="bg-[#111] border-2 border-sky-500/30 p-5 sm:p-10 max-h-[92dvh] overflow-y-auto rounded-3xl sm:rounded-[4rem] text-center shadow-[0_0_50px_rgba(14,165,233,0.2)] flex flex-col md:flex-row items-center gap-5 sm:gap-12 max-w-4xl w-full relative">
                 <button 
                   onClick={() => setShowMascotColorPicker(false)}
-                  className="absolute top-8 right-8 p-3 text-white/50 hover:text-white hover:bg-white/10 rounded-full transition-all"
+                  aria-label={t('close_mascot_hue')}
+                  className="absolute top-4 right-4 sm:top-8 sm:right-8 min-w-[44px] min-h-[44px] p-2.5 text-white/60 hover:text-white hover:bg-white/10 rounded-full transition-all flex items-center justify-center"
                   title={t('close_mascot_hue')}
                 >
                   <X size={24} />
                 </button>
-                <div className="flex flex-col items-center gap-6 flex-1">
-                  <h2 className="text-2xl font-black text-white uppercase tracking-tighter italic">{t('mascot_hue')}</h2>
+                <div className="flex flex-col items-center gap-4 sm:gap-6 flex-1 w-full">
+                  <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tighter italic">{t('mascot_hue')}</h2>
                   <div className="custom-color-picker flex justify-center">
                     <CustomColorWheel 
                       color={mascotColor} 
                       onChange={setMascotColor}
-                      size={240}
+                      size={200}
                     />
                   </div>
                   <button 
                     onClick={() => setShowMascotColorPicker(false)}
-                    className="bg-sky-500 text-white font-black px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all w-full"
+                    className="bg-sky-500 text-white font-black min-h-[44px] px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all w-full max-w-xs"
                   >
                     {t('apply_hue')}
                   </button>
                   <button 
                     onClick={() => setMascotColor('#3b82f6')}
-                    className="bg-white/10 text-white font-black px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:bg-white/20 hover:scale-105 active:scale-95 transition-all w-full"
+                    className="bg-white/10 text-white font-black min-h-[44px] px-8 py-3 rounded-full uppercase text-xs tracking-widest hover:bg-white/20 hover:scale-105 active:scale-95 transition-all w-full max-w-xs"
                   >
                     {t('default_hue')}
                   </button>
                 </div>
-                <div className="bg-black/40 p-8 rounded-[3rem] border border-white/5 flex-1 flex items-center justify-center min-h-[300px]">
-                  <Logo size={240} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} />
+                <div className="bg-black/40 p-5 sm:p-8 rounded-3xl sm:rounded-[3rem] border border-white/5 flex-1 flex items-center justify-center min-h-[180px] sm:min-h-[300px] w-full">
+                  <Logo size={200} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} />
                 </div>
              </div>
           </motion.div>
@@ -8127,34 +8592,35 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-2.5 sm:p-6 bg-black/60 backdrop-blur-xl"
           >
-            <div className={`w-full max-w-md p-10 rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white' : 'bg-[#111] text-white border-red-900/40'}`}>
+            <div className={`w-full max-w-md max-h-[92dvh] overflow-y-auto p-5 sm:p-10 rounded-3xl sm:rounded-[3rem] border shadow-2xl relative ${theme === 'coldest' ? 'bg-white' : 'bg-[#111] text-white border-red-900/40'}`}>
                <button 
                  onClick={() => setShowSignUpModal(false)}
-                 className="absolute top-6 right-6 p-2 rounded-full hover:bg-black/5 transition-colors"
+                 aria-label="Close Sign Up"
+                 className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-black/5 flex items-center justify-center transition-colors"
                >
-                 <X className="w-5 h-5 opacity-50 hover:opacity-100" />
+                 <X className="w-5 h-5 opacity-60 hover:opacity-100" />
                </button>
-               <div className="text-center mb-8">
+               <div className="text-center mb-6 sm:mb-8">
                   <Logo size={80} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} onClick={cycleGrill} />
-                  <h2 className="text-3xl font-black tracking-tighter mt-4">{t('join_the_club')}</h2>
+                  <h2 className="text-2xl sm:text-3xl font-black tracking-tighter mt-4">{t('join_the_club')}</h2>
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-[0.2em] mt-1">{t('make_profile_desc')}</p>
                </div>
-               <div className="space-y-6">
+               <div className="space-y-5 sm:space-y-6">
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-600 mb-2 block">{t('choose_a_name')}</label>
                     <input 
                       type="text" 
                       value={tempUsername} 
                       onChange={(e) => setTempUsername(e.target.value)}
-                      className="w-full bg-black/5 rounded-2xl px-6 py-4 text-sm font-bold focus:ring-4 outline-none transition-all"
+                      className="w-full bg-black/5 rounded-2xl px-5 py-3.5 sm:px-6 sm:py-4 text-sm font-bold focus:ring-4 outline-none transition-all"
                       placeholder={t('producer_name')}
                     />
                   </div>
                   <button 
                     onClick={handleSignIn}
-                    className="w-full bg-orange-500 text-white font-black py-4 rounded-full shadow-lg shadow-orange-900/20 active:scale-95 transition-all uppercase text-xs tracking-widest"
+                    className="w-full min-h-[48px] bg-orange-500 text-white font-black py-4 rounded-full shadow-lg shadow-orange-900/20 active:scale-95 transition-all uppercase text-xs tracking-widest"
                   >
                     {t('join_now')}
                   </button>
@@ -8164,9 +8630,9 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         )}
       </AnimatePresence>
 
-      <header className={`sticky top-16 z-50 px-6 py-4 border-b transition-all duration-500 ${mainBlurClass} shadow-lg ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'crazy-bird' ? 'bg-black/30 border-red-900/40' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/30 border-yellow-900/40'}`}>
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
+      <header className={`sticky top-0 z-50 px-4 sm:px-6 py-3 sm:py-4 border-b transition-all duration-500 ${mainBlurClass} shadow-lg ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'crazy-bird' ? 'bg-black/30 border-red-900/40' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/30 border-yellow-900/40'}`}>
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-3 sm:gap-4">
             <Logo size={42} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} onClick={cycleGrill} />
             <DownloadableLogoText currentAppName={currentAppName} theme={theme} />
             {user && (
@@ -8291,17 +8757,18 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             </button>
           </div>
         )}
-        <div className={`border-t transition-all duration-500 ${mainBlurClass} shadow-2xl ${theme === 'coldest' ? 'bg-white/80 border-slate-200 text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-orange-100 text-orange-950' : 'bg-black/90 border-red-900/50 text-red-50'}`}>
-          <div className="flex items-stretch justify-around h-20 px-4">
-            <button onClick={cycleGrill} className={mobileToolbarBtnClasses}><span className="text-xl">💎</span><span className="text-[9px] font-black uppercase truncate max-w-[80px]">{grillLabel}</span></button>
-            <button onClick={cycleKnife} className={mobileToolbarBtnClasses}><span className="text-xl">🔪</span><span className="text-[9px] font-black uppercase truncate max-w-[80px]">{knifeLabel}</span></button>
-            <button onClick={toggleTheme} className={mobileToolbarBtnClasses}><span className="text-xl">{theme === 'coldest' ? '❄️' : theme === 'chef-mode' ? '👨‍🍳' : theme === 'crazy-bird' ? '🐦' : '💰'}</span><span className="text-[9px] font-black uppercase truncate max-w-[80px]">{theme === 'chef-mode' ? t('chef_label') : t('theme_label')}</span></button>
+        <div className={`border-t transition-all duration-500 ${mainBlurClass} shadow-2xl pb-[env(safe-area-inset-bottom)] ${theme === 'coldest' ? 'bg-white/85 border-slate-200 text-slate-800' : theme === 'chef-mode' ? 'bg-white/65 border-orange-100 text-orange-950' : 'bg-black/90 border-red-900/50 text-red-50'}`}>
+          <div className="flex items-stretch justify-around h-16 px-2">
+            <button onClick={cycleGrill} className={mobileToolbarBtnClasses}><span className="text-lg">💎</span><span className="text-[9px] font-black uppercase truncate max-w-[70px]">{grillLabel}</span></button>
+            <button onClick={cycleKnife} className={mobileToolbarBtnClasses}><span className="text-lg">🔪</span><span className="text-[9px] font-black uppercase truncate max-w-[70px]">{knifeLabel}</span></button>
+            <button onClick={() => { unlockAudioContext(); setShowStemAnalyzerModal(true); }} className={mobileToolbarBtnClasses}><span className="text-lg">🎙️</span><span className="text-[9px] font-black uppercase truncate max-w-[70px]">Stems</span></button>
+            <button onClick={toggleTheme} className={mobileToolbarBtnClasses}><span className="text-lg">{theme === 'coldest' ? '❄️' : theme === 'chef-mode' ? '👨‍🍳' : theme === 'crazy-bird' ? '🐦' : '💰'}</span><span className="text-[9px] font-black uppercase truncate max-w-[70px]">{theme === 'chef-mode' ? t('chef_label') : t('theme_label')}</span></button>
           </div>
         </div>
       </div>
 
       {/* Receipt Log */}
-      <div className="max-w-7xl mx-auto px-6 mt-4 relative z-40">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-4 relative z-40">
         <div className={`w-full max-w-md p-4 rounded-2xl border ${mainBlurClass} shadow-xl ${theme === 'coldest' ? 'bg-white/60 border-sky-100 text-sky-900' : theme === 'chef-mode' ? 'bg-white/80 border-orange-100 text-orange-950' : 'bg-black/60 border-white/10 text-white'}`}>
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-xs font-black uppercase tracking-widest opacity-70">Receipt Log</h3>
@@ -8325,8 +8792,8 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         </div>
       </div>
 
-      <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-4 sm:py-12 relative z-10">
-        <div className="absolute top-4 left-6 sm:top-6 sm:left-6 z-40 pointer-events-none w-full flex items-center gap-2">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-4 sm:py-12 relative z-10">
+        <div className="mb-4 sm:mb-0 sm:absolute sm:top-6 sm:left-6 sm:right-6 z-40 pointer-events-none flex flex-wrap items-center gap-2">
             <button 
               id="btn-vault"
               onClick={() => setShowVault(true)}
@@ -8381,7 +8848,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         )}
         
         {isEnrichingLibrary ? (
-          <div className="max-w-3xl mx-auto mt-16 sm:mt-12 animate-in fade-in zoom-in duration-1000">
+          <div className="max-w-3xl mx-auto mt-2 sm:mt-12 animate-in fade-in zoom-in duration-1000">
             <div className={`p-8 sm:p-16 transition-all ${mainBlurClass} border rounded-[3rem] sm:rounded-[4rem] shadow-2xl flex flex-col items-center text-center ${theme === 'coldest' ? 'bg-white/30 border-white/40' : theme === 'chef-mode' ? 'bg-white/40 border-white/40' : 'bg-black/40 border-white/10'}`}>
               <div className="relative">
                 <Logo size={160} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} onClick={cycleGrill} />
@@ -8432,7 +8899,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             </div>
           </div>
         ) : ((plugins.length === 0 && !isJsfxMode) && !isEnrichingLibrary && !hasRestoredBackup) ? (
-          <div className="max-w-3xl mx-auto mt-16 sm:mt-12 animate-in fade-in zoom-in duration-1000">
+          <div className="max-w-3xl mx-auto mt-2 sm:mt-12 animate-in fade-in zoom-in duration-1000">
             <div className={`relative p-6 sm:p-12 transition-all ${mainBlurClass} border rounded-[3rem] sm:rounded-[4rem] shadow-2xl ${theme === 'coldest' ? 'bg-white/30 border-white/40' : theme === 'chef-mode' ? 'bg-white/40 border-white/40' : 'bg-black/40 border-white/10'}`}>
               <div className="flex flex-col items-center mb-10 text-center relative z-10">
                 <div className="relative z-30">
@@ -8596,7 +9063,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
             </div>
           </div>
         ) : (!isEnrichingLibrary && (plugins.length > 0 || isJsfxMode)) || hasRestoredBackup ? (
-          <div className="space-y-12 mt-12 sm:mt-0">
+          <div className="space-y-12 mt-2 sm:mt-10 md:mt-0">
             {!isVerified && (
               <div className="flex justify-center mt-6">
                 <div id="tutorial-turnstile-studio" className="flex items-center justify-center overflow-visible" style={{ width: '260px', height: '52px' }}>
@@ -8614,19 +9081,19 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 </div>
               </div>
             )}
-            <section className={`relative flex flex-col gap-8 p-6 sm:p-10 transition-colors ${mainBlurClass} border rounded-[3rem] sm:rounded-[4rem] shadow-xl ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/40 border-white/10'}`}>
-              <div className="flex flex-col lg:flex-row gap-8 items-center justify-between relative z-10">
+            <section className={`relative flex flex-col gap-6 sm:gap-8 p-4 sm:p-10 transition-colors ${mainBlurClass} border rounded-[2rem] sm:rounded-[4rem] shadow-xl ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/40 border-white/10'}`}>
+              <div className="flex flex-col lg:flex-row gap-6 sm:gap-8 items-center justify-between relative z-10">
                 <div className="flex flex-col sm:flex-row items-center gap-0 sm:gap-4 text-center sm:text-left">
                   <div className="relative z-30">
-                    <Logo size={240} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} onClick={cycleGrill} />
+                    <Logo size={200} grillStyle={grillStyle} knifeStyle={knifeStyle} duragStyle={duragStyle} pendantStyle={pendantStyle} chainStyle={chainStyle} theme={theme} saberColor={saberColor} mascotColor={mascotColor} showChain={showChain} highEyes={highEyes} isCigarEquipped={isCigarEquipped} isTossingCigar={isTossingCigar} showSparkles={showSparkles} onClick={cycleGrill} />
                   </div>
-                  <div className="flex flex-col justify-center -mt-4 sm:mt-0">
-                    <h2 className={`text-4xl sm:text-6xl font-black tracking-tighter select-none ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('studio_info')}</h2>
+                  <div className="flex flex-col justify-center -mt-2 sm:mt-0">
+                    <h2 className={`text-3xl sm:text-6xl font-black tracking-tighter select-none ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>{t('studio_info')}</h2>
                     <p className="text-sm sm:text-lg font-bold opacity-70 select-none mt-2">{t('loaded_plugins_count', { count: allActivePlugins.length })}</p>
                   </div>
                 </div>
-                <div className="flex flex-col sm:flex-row items-center gap-4 relative z-30">
-                  <div className={`flex items-center p-1 rounded-full backdrop-blur-md border ${
+                <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4 relative z-30 w-full lg:w-auto">
+                  <div className={`grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-nowrap items-center justify-center gap-1.5 sm:gap-1 p-1.5 sm:p-1 rounded-3xl sm:rounded-full backdrop-blur-md border w-full sm:w-auto ${
                     theme === 'coldest' ? 'bg-sky-500/10 border-sky-500/20' : 
                     theme === 'crazy-bird' ? 'bg-red-500/20 border-red-500/30' : 
                     theme === 'hustle-time' ? 'bg-emerald-500/20 border-yellow-500/30' : 
@@ -8639,7 +9106,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                         setIsGangstaVox(false);
                         setMainTab('beat');
                       }} 
-                      className={`py-3 px-6 rounded-full font-black text-xs select-none transition-all ${
+                      className={`min-h-[44px] py-2.5 sm:py-3 px-3 sm:px-6 rounded-2xl sm:rounded-full font-black text-xs select-none transition-all whitespace-nowrap ${
                         mainTab === 'beat' 
                           ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-sm' : 
                              theme === 'crazy-bird' ? 'bg-red-600 text-white shadow-sm' : 
@@ -8661,7 +9128,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                         setIsGangstaVox(true);
                         setMainTab('vox');
                       }} 
-                      className={`py-3 px-6 rounded-full font-black text-xs select-none transition-all ${
+                      className={`min-h-[44px] py-2.5 sm:py-3 px-3 sm:px-6 rounded-2xl sm:rounded-full font-black text-xs select-none transition-all whitespace-nowrap ${
                         mainTab === 'vox' 
                           ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-sm' : 
                              theme === 'crazy-bird' ? 'bg-red-600 text-white shadow-sm' : 
@@ -8679,28 +9146,33 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                     </button>
                     <button 
                       id="btn-pico-stem-splitter"
-                      onClick={() => setShowStemAnalyzerModal(true)}
-                      className={`py-3 px-6 rounded-full font-black text-xs select-none transition-all flex items-center gap-1.5 ${
-                        theme === 'coldest' ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                      onClick={() => {
+                        unlockAudioContext();
+                        setShowStemAnalyzerModal(true);
+                      }}
+                      className={`min-h-[44px] py-2.5 sm:py-3 px-3 sm:px-5 rounded-2xl sm:rounded-full font-black text-[11px] sm:text-xs select-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        theme === 'coldest' ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-800 sm:text-emerald-700 border border-emerald-500/35' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                       }`}
                     >
-                      🎙️ Pico/Nano Stem Splitter (0 Tokens)
+                      🎙️ Stem Splitter (0 Tokens)
                     </button>
                     <button 
                       id="btn-ai-vocal-repair"
                       onClick={() => {
+                        unlockAudioContext();
                         setVocalRepairInitialFile(null);
                         setShowVocalRepairModal(true);
                       }}
-                      className={`py-3 px-6 rounded-full font-black text-xs select-none transition-all flex items-center gap-1.5 ${
-                        theme === 'coldest' ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30' : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                      className={`min-h-[44px] py-2.5 sm:py-3 px-3 sm:px-5 rounded-2xl sm:rounded-full font-black text-[11px] sm:text-xs select-none transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                        theme === 'coldest' ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-800 border border-sky-500/35' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
                       }`}
                     >
-                      🪄 AI Vocal Repair Studio
+                      🪄 AI Vocal Repair
                     </button>
                     <button 
                       onClick={() => setShowModeInfo(true)}
-                      className={`w-8 h-8 mr-1 flex items-center justify-center rounded-full transition-all font-bold text-sm ${
+                      aria-label="Mode Help"
+                      className={`col-span-2 sm:col-span-1 mx-auto min-w-[44px] min-h-[44px] sm:min-w-[32px] sm:min-h-[32px] w-8 h-8 flex items-center justify-center rounded-full transition-all font-bold text-sm ${
                         theme === 'coldest' ? 'text-sky-900/60 hover:bg-sky-500/20 hover:text-sky-900' : 
                         theme === 'crazy-bird' ? 'text-red-100/60 hover:bg-red-500/20 hover:text-white' : 
                         theme === 'hustle-time' ? 'text-yellow-100/60 hover:bg-yellow-500/20 hover:text-yellow-400' : 
@@ -8746,7 +9218,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 </div>
               </div>
 
-              {(inputMode === 'random' || inputMode === 'search') && (
+              {inputMode === 'random' && (
                 <div className={`transition-all duration-700 flex flex-col items-center gap-1.5 max-w-[110px] mx-auto mt-3 mb-5 ${mainTab === null ? 'blur-[8px] pointer-events-none opacity-40' : 'animate-in fade-in slide-in-from-bottom-4 duration-300'}`}>
                   <div className="flex flex-col gap-1 w-full text-center">
                     <label className={`text-[9px] font-black uppercase tracking-widest opacity-50 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
@@ -8773,10 +9245,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
               {inputMode === 'random' && (
                 <div className="animate-in fade-in slide-in-from-bottom-4 duration-300 flex flex-col items-center mt-4 mb-4">
-                  <button onClick={handleGenerate} disabled={loading || mainTab === null} className={`py-4 px-12 rounded-full font-black text-xs select-none shadow-lg hover:scale-105 active:scale-95 transition-all disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-sky-500 text-white' : 'bg-white text-black'} ${mainTab === null ? 'blur-[8px] opacity-40' : ''}`}>{loading ? t('architecting') : t('get_random_recipes')}</button>
+                  <button onClick={handleGenerate} disabled={loading || mainTab === null} className={`min-h-[48px] py-4 px-8 sm:px-12 rounded-full font-black text-xs select-none shadow-lg hover:scale-105 active:scale-95 transition-all disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-sky-500 text-white' : 'bg-white text-black'} ${mainTab === null ? 'blur-[8px] opacity-40' : ''}`}>{loading ? t('architecting') : t('get_random_recipes')}</button>
                   
                                   {(dawType === 'REAPER' || dawType === 'Reaper') && (
-                  <div className="flex justify-center mt-6 gap-3">
+                  <div className="flex flex-wrap justify-center mt-5 gap-2.5">
                     <div className={`inline-flex items-center gap-3 rounded-full px-4 py-2 ${theme === 'coldest' ? 'bg-white/40' : 'bg-black/40'}`}>
                       <span className={`text-[10px] font-black uppercase tracking-widest transition-colors ${!isJsfxMode ? (theme === 'coldest' ? 'text-slate-900' : 'text-white') : (theme === 'coldest' ? 'text-slate-500' : 'text-white/50')}`}>REAPER JSFX ONLY</span>
                       <button 
@@ -8798,7 +9270,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   </div>
                 )}
                 {dawType === 'LUNA' && (
-                  <div className="flex justify-center mt-6 gap-3">
+                  <div className="flex flex-wrap justify-center mt-5 gap-3">
                     <div className={`inline-flex items-center gap-3 rounded-full px-4 py-2 ${theme === 'coldest' ? 'bg-white/40' : 'bg-black/40'}`}>
                       <span className={`text-[10px] font-black uppercase tracking-widest transition-colors ${lunaSumming === 'api' ? (theme === 'coldest' ? 'text-sky-600' : 'text-sky-400') : (theme === 'coldest' ? 'text-slate-500' : 'text-white/50')}`}>API SUMMING</span>
                       
@@ -8818,87 +9290,63 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
               )}
 
               {inputMode === 'search' && (
-                <div className={`transition-all duration-700 max-w-3xl mx-auto w-full my-4 ${mainTab === null ? 'blur-[8px] pointer-events-none opacity-40' : 'animate-in fade-in slide-in-from-bottom-4 duration-300'}`}>
-                  <div className={`p-6 sm:p-8 rounded-[2.5rem] border shadow-2xl backdrop-blur-xl ${
-                    theme === 'coldest' ? 'bg-white/60 border-sky-200 text-slate-800' :
-                    theme === 'chef-mode' ? 'bg-white/80 border-orange-200 text-orange-950' :
-                    theme === 'crazy-bird' ? 'bg-red-950/40 border-red-900/50 text-white' :
-                    'bg-black/60 border-white/10 text-white'
+                <div className={`transition-all duration-500 max-w-2xl mx-auto w-full my-4 ${mainTab === null ? 'blur-[8px] pointer-events-none opacity-40' : 'animate-in fade-in slide-in-from-bottom-4 duration-300'}`}>
+                  <div className={`p-6 rounded-3xl border shadow-xl backdrop-blur-xl ${
+                    theme === 'coldest' ? 'bg-white/75 border-sky-200 text-slate-900' :
+                    theme === 'chef-mode' ? 'bg-white/85 border-orange-200 text-orange-950' :
+                    theme === 'crazy-bird' ? 'bg-red-950/50 border-red-900/60 text-white' :
+                    'bg-black/65 border-white/15 text-white'
                   }`}>
-                    {/* Search Header & Mode Indicator */}
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6 pb-6 border-b border-current/10">
+                    {/* Clean Header + Mode Segmented Switch */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-current/10">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">🔍</span>
-                          <h3 className="text-lg font-black uppercase tracking-tight">Search Recipes & Vocals</h3>
-                        </div>
-                        <p className="text-xs font-bold opacity-60 mt-0.5">
-                          Search by Artist, Genre, or Song Title to auto-architect recipes with Vault sample matching.
+                        <h3 className="text-base font-black tracking-tight flex items-center gap-2">
+                          <SearchIcon className="w-4 h-4 opacity-75" />
+                          <span>Search Style, Artist, or Vibe</span>
+                        </h3>
+                        <p className="text-xs font-medium opacity-60 mt-0.5">
+                          Generate original beat or vocal recipes. For 1:1 audio remakes, use Full MIDI Stems under Upload Files.
                         </p>
                       </div>
 
-                      {/* Mode Toggle Button */}
-                      <div className={`flex items-center p-1 rounded-full border text-xs font-black ${
-                        theme === 'coldest' ? 'bg-sky-500/10 border-sky-300' : 'bg-white/10 border-white/20'
+                      <div className={`inline-flex p-1 rounded-xl border self-start sm:self-auto text-xs font-bold ${
+                        theme === 'coldest' ? 'bg-sky-500/10 border-sky-200' : 'bg-white/5 border-white/15'
                       }`}>
                         <button
+                          type="button"
                           onClick={() => {
                             setIsGangstaVox(false);
                             setMainTab('beat');
                           }}
-                          className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 ${
-                            !isGangstaVox 
-                              ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow' : 'bg-amber-500 text-black shadow') 
-                              : 'opacity-60 hover:opacity-100'
+                          className={`px-3 py-1.5 rounded-lg transition-all ${
+                            !isGangstaVox
+                              ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-sm' : 'bg-white text-black shadow-sm')
+                              : 'opacity-65 hover:opacity-100'
                           }`}
                         >
-                          <span>🎹</span> Beat Recipes
+                          Beat Recipes
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setIsGangstaVox(true);
                             setMainTab('vox');
                           }}
-                          className={`px-3 py-1.5 rounded-full transition-all flex items-center gap-1.5 ${
-                            isGangstaVox 
-                              ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow' : 'bg-purple-500 text-white shadow') 
-                              : 'opacity-60 hover:opacity-100'
+                          className={`px-3 py-1.5 rounded-lg transition-all ${
+                            isGangstaVox
+                              ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-sm' : 'bg-purple-500 text-white shadow-sm')
+                              : 'opacity-65 hover:opacity-100'
                           }`}
                         >
-                          <span>🎤</span> Vocals Only
+                          Vocals Only
                         </button>
                       </div>
                     </div>
 
-                    {/* Marquee Ticker Examples Bar */}
-                    <div className="mb-4 overflow-hidden rounded-2xl bg-black/20 border border-white/10 p-2 relative group">
-                      <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-amber-400 px-2 pb-1 border-b border-white/5 mb-1">
-                        <Sparkles className="w-3.5 h-3.5 animate-spin" />
-                        <span>Search Ticker • Click any item to search instantly</span>
-                      </div>
-                      <div className="overflow-hidden whitespace-nowrap flex relative">
-                        <div className="inline-flex gap-4 animate-marquee py-1 text-xs font-bold opacity-90">
-                          {[
-                            "Metro Boomin", "TM88", "Three 6 Mafia", "Call Me Maybe (Carly Rae)", "Drake", "Travis Scott",
-                            "Dark Memphis Trap", "Afrobeats", "Future", "Playboi Carti", "Pop Smoke", "Lil Baby", "21 Savage",
-                            "Sublime", "Wu-Tang Clan", "Dr. Dre", "Lex Luger", "Pierre Bourne", "Southside", "Wheezy"
-                          ].map((example, i) => (
-                            <button
-                              key={i}
-                              onClick={() => setSearchQuery(example)}
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/10 hover:bg-amber-500 hover:text-black transition-all cursor-pointer border border-white/10 active:scale-95"
-                            >
-                              <span>🔥</span>
-                              <span>{example}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Search Input Box */}
-                    <div className="relative mb-6">
-                      <div className="relative flex items-center">
+                    {/* Unified Search + Optional BPM Input */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 mb-4">
+                      <div className="sm:col-span-9 relative flex items-center">
+                        <SearchIcon className="w-4 h-4 absolute left-3.5 opacity-45 pointer-events-none" />
                         <input
                           type="text"
                           value={searchQuery}
@@ -8907,130 +9355,108 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                             if (e.key === 'Enter') handleGenerate();
                           }}
                           placeholder={
-                            !isGangstaVox 
-                              ? "Search Artist, Genre, or Song Title (e.g. TM88, Three 6 Mafia, Call Me Maybe)..."
-                              : "Search Vocals by Artist, Genre, or Song (e.g. Memphis Vocal Chops, Acapella)..."
+                            !isGangstaVox
+                              ? 'Artist, genre, or vibe (e.g. Metro Boomin, Dark Trap, Afrobeats)...'
+                              : 'Vocal style or reference (e.g. Modern R&B Lead, Dark Trap Hook)...'
                           }
-                          className={`w-full py-4 pl-12 pr-12 rounded-2xl text-sm font-bold transition-all outline-none border-2 shadow-inner ${
+                          className={`w-full py-3 pl-10 pr-10 rounded-xl text-sm font-medium outline-none border transition-all ${
                             theme === 'coldest'
                               ? 'bg-white border-sky-200 focus:border-sky-500 text-slate-900 placeholder:text-slate-400'
-                              : 'bg-black/60 border-white/20 focus:border-amber-400 text-white placeholder:text-slate-400'
+                              : 'bg-black/50 border-white/15 focus:border-amber-400 text-white placeholder:text-white/35'
                           }`}
                         />
-                        <div className="absolute left-4 opacity-50">
-                          <SearchIcon className="w-5 h-5" />
-                        </div>
                         {searchQuery && (
                           <button
+                            type="button"
                             onClick={() => setSearchQuery('')}
-                            className="absolute right-4 p-1 rounded-full hover:bg-white/20 transition-all opacity-60 hover:opacity-100"
+                            className="absolute right-3 p-1 rounded-md opacity-50 hover:opacity-100 transition-opacity"
+                            aria-label="Clear search"
                           >
                             <X className="w-4 h-4" />
                           </button>
                         )}
                       </div>
 
-                      {/* Filter Category Pills */}
-                      <div className="flex flex-wrap items-center gap-2 mt-3">
-                        <span className="text-[10px] font-black uppercase tracking-widest opacity-50 mr-1">Search By:</span>
+                      <div className="sm:col-span-3">
+                        <input
+                          type="number"
+                          placeholder="BPM (Opt.)"
+                          value={generationBPM}
+                          onChange={(e) => setGenerationBPM(e.target.value)}
+                          className={`w-full py-3 px-3.5 rounded-xl text-sm font-medium text-center outline-none border transition-all ${
+                            theme === 'coldest'
+                              ? 'bg-white border-sky-200 focus:border-sky-500 text-slate-900 placeholder:text-slate-400'
+                              : 'bg-black/50 border-white/15 focus:border-amber-400 text-white placeholder:text-white/35'
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Category Filter & Static Curated Quick Prompts */}
+                    <div className="flex flex-col gap-3 mb-5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider opacity-50 mr-1">Filter:</span>
                         {(['all', 'artist', 'genre', 'title'] as const).map((cat) => (
                           <button
                             key={cat}
+                            type="button"
                             onClick={() => setSearchCategoryFilter(cat)}
-                            className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${
+                            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all border ${
                               searchCategoryFilter === cat
-                                ? (theme === 'coldest' ? 'bg-slate-800 text-white' : 'bg-white text-black')
-                                : 'bg-black/20 hover:bg-black/40 text-current opacity-60 hover:opacity-100 border border-white/10'
+                                ? (theme === 'coldest' ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-white text-black')
+                                : 'bg-transparent border-current/15 opacity-65 hover:opacity-100'
                             }`}
                           >
-                            {cat === 'all' ? '✨ All' : cat === 'artist' ? '👤 Artist' : cat === 'genre' ? '🎵 Genre' : '🎼 Song Title'}
+                            {cat === 'all' ? 'All' : cat === 'artist' ? 'Artist' : cat === 'genre' ? 'Genre' : 'Song'}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider opacity-50 mr-1">Quick Fill:</span>
+                        {['Metro Boomin', 'Three 6 Mafia', 'Travis Scott', 'Afrobeats', 'Dark Memphis Trap', 'Sublime'].map((example) => (
+                          <button
+                            key={example}
+                            type="button"
+                            onClick={() => setSearchQuery(example)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors ${
+                              theme === 'coldest'
+                                ? 'bg-sky-50 hover:bg-sky-100 border-sky-200 text-sky-900'
+                                : 'bg-white/5 hover:bg-white/15 border-white/10 text-white/85'
+                            }`}
+                          >
+                            {example}
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    {/* Exact Duplicate vs Type Beat Toggle Switch */}
-                    <div className={`p-5 rounded-2xl border mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 transition-all ${
-                      isExactDuplicate
-                        ? (theme === 'coldest' ? 'bg-amber-50 border-amber-300' : 'bg-amber-950/40 border-amber-500/50 shadow-[0_0_30px_rgba(245,158,11,0.2)]')
-                        : (theme === 'coldest' ? 'bg-white/40 border-sky-100' : 'bg-white/5 border-white/10')
-                    }`}>
-                      <div className="flex items-start gap-3">
-                        <div className={`p-2.5 rounded-xl text-lg ${isExactDuplicate ? 'bg-amber-500 text-black' : 'bg-sky-500/20 text-sky-400'}`}>
-                          {isExactDuplicate ? '🎯' : '🎨'}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-xs font-black uppercase tracking-wider">
-                              {isExactDuplicate ? 'Exact Duplicate Mode (1:1 Remake)' : 'Type Beat Mode (Inspired Style - Default)'}
-                            </h4>
-                            <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full ${
-                              isExactDuplicate ? 'bg-amber-500 text-black' : 'bg-sky-500/20 text-sky-300'
-                            }`}>
-                              {isExactDuplicate ? '1:1 Remake' : 'Default'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] font-medium opacity-70 mt-1 max-w-md">
-                            {isExactDuplicate
-                              ? "Imperative 1:1 replication. Recreates exact structural arrangement, keys, tempos, drum patterns, and mixing chains as close as humanly possible."
-                              : "Generates a unique, original recipe matching the artist or song's sonic aesthetic, tempo style, and vibe."}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Switch Control */}
-                      <div className="flex items-center gap-3">
-                        <span className={`text-[10px] font-black uppercase tracking-widest ${!isExactDuplicate ? 'opacity-100' : 'opacity-40'}`}>
-                          Type Beat
-                        </span>
-                        <button
-                          onClick={() => setIsExactDuplicate(!isExactDuplicate)}
-                          className={`relative w-14 h-7 rounded-full p-1 transition-colors duration-300 ease-in-out ${
-                            isExactDuplicate ? 'bg-amber-500' : 'bg-slate-600/50'
-                          }`}
-                        >
-                          <div className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform duration-300 ease-in-out ${
-                            isExactDuplicate ? 'translate-x-7' : 'translate-x-0'
-                          }`} />
-                        </button>
-                        <span className={`text-[10px] font-black uppercase tracking-widest ${isExactDuplicate ? 'text-amber-400 font-bold' : 'opacity-40'}`}>
-                          Exact Remake
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Action Button */}
-                    <div className="flex flex-col items-center gap-3">
-                      <button
-                        onClick={handleGenerate}
-                        disabled={loading || mainTab === null}
-                        className={`w-full py-4 px-8 rounded-full font-black text-xs uppercase tracking-widest shadow-xl hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-2 ${
-                          theme === 'coldest' || theme === 'chef-mode' ? 'bg-sky-500 text-white shadow-sky-500/30' : 'bg-gradient-to-r from-amber-500 to-orange-500 text-black shadow-amber-500/20'
-                        }`}
-                      >
-                        {loading ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Architecting Recipe...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-4 h-4" />
-                            <span>
-                              {searchQuery.trim()
-                                ? `Architect ${isExactDuplicate ? '1:1 Remake' : 'Type Beat'} for "${searchQuery.trim()}"`
-                                : `Architect ${isGangstaVox ? 'Vocal' : 'Beat'} Recipe`}
-                            </span>
-                          </>
-                        )}
-                      </button>
-
-                      {/* Vault Status Indicator */}
-                      <div className="flex items-center gap-2 text-[10px] font-bold opacity-60">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                        <span>Sample Vault Linked • 2,637 drum samples ready for matching</span>
-                      </div>
-                    </div>
+                    {/* Primary Action */}
+                    <button
+                      onClick={handleGenerate}
+                      disabled={loading || mainTab === null}
+                      className={`w-full py-3.5 px-6 rounded-xl font-black text-xs uppercase tracking-widest shadow-lg hover:brightness-110 active:scale-[0.99] transition-all flex items-center justify-center gap-2 disabled:opacity-50 ${
+                        theme === 'coldest' || theme === 'chef-mode'
+                          ? 'bg-sky-500 text-white shadow-sky-500/20'
+                          : 'bg-amber-500 text-black shadow-amber-500/20'
+                      }`}
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Architecting Recipe...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          <span>
+                            {searchQuery.trim()
+                              ? `Architect Recipe for "${searchQuery.trim()}"`
+                              : `Architect ${isGangstaVox ? 'Vocal' : 'Beat'} Recipe`}
+                          </span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               )}
@@ -9437,48 +9863,100 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 )}
 
                 {audioMode === 'full-midi' && (
-                  <div className="grid grid-cols-3 gap-3 mb-3">
-                    <div>
-                      <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
-                        Song Duration
-                      </label>
-                      <input
-                        type="text"
-                        value={fullMidiDuration}
-                        onChange={(e) => setFullMidiDuration(e.target.value)}
-                        placeholder="e.g. 2:30"
-                        className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
-                          theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
-                        }`}
-                      />
+                  <div className="space-y-3 mb-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
+                          Song Duration
+                        </label>
+                        <input
+                          type="text"
+                          value={fullMidiDuration}
+                          onChange={(e) => setFullMidiDuration(e.target.value)}
+                          placeholder="e.g. 2:30"
+                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
+                            theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
+                          }`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
+                          Musical Key
+                        </label>
+                        <input
+                          type="text"
+                          value={fullMidiKey}
+                          onChange={(e) => setFullMidiKey(e.target.value)}
+                          placeholder="e.g. C# Minor"
+                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
+                            theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
+                          }`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
+                          BPM
+                        </label>
+                        <input
+                          type="text"
+                          value={fullMidiBpm}
+                          onChange={(e) => setFullMidiBpm(e.target.value)}
+                          placeholder="e.g. 140"
+                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
+                            theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
+                          }`}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
-                        Musical Key
-                      </label>
-                      <input
-                        type="text"
-                        value={fullMidiKey}
-                        onChange={(e) => setFullMidiKey(e.target.value)}
-                        placeholder="e.g. C# Minor"
-                        className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
-                          theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
-                        }`}
-                      />
-                    </div>
-                    <div>
-                      <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
-                        BPM
-                      </label>
-                      <input
-                        type="text"
-                        value={fullMidiBpm}
-                        onChange={(e) => setFullMidiBpm(e.target.value)}
-                        placeholder="e.g. 140"
-                        className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${
-                          theme === 'coldest' ? 'bg-white/60 border-amber-200 text-slate-900' : 'bg-black/40 border-amber-500/30 text-white'
-                        }`}
-                      />
+
+                    {/* PitchNet Exact Remake Toggle inside Full MIDI Stems */}
+                    <div className={`p-4 rounded-2xl border transition-all ${
+                      isExactDuplicate
+                        ? (theme === 'coldest' ? 'bg-amber-50 border-amber-300 text-slate-900' : 'bg-amber-950/35 border-amber-500/50 text-white')
+                        : (theme === 'coldest' ? 'bg-white/50 border-slate-200 text-slate-900' : 'bg-black/30 border-white/10 text-white')
+                    }`}>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-black uppercase tracking-wider">
+                              Exact Remake (Stem Splitter + PitchNet MIDI)
+                            </span>
+                          </div>
+                          <p className="text-[11px] opacity-70 max-w-xl leading-relaxed">
+                            Splits uploaded full tracks & references in browser, cleans stem bleed/artifacts, extracts MIDI via PitchNet, and tunes glitches into a downloadable MIDIs + Stems ZIP.
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setIsExactDuplicate(!isExactDuplicate)}
+                            className={`relative w-12 h-6 rounded-full p-0.5 transition-colors ${
+                              isExactDuplicate ? 'bg-amber-500' : 'bg-slate-500/50'
+                            }`}
+                            aria-label="Toggle Exact Remake Mode"
+                          >
+                            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                              isExactDuplicate ? 'translate-x-6' : 'translate-x-0'
+                            }`} />
+                          </button>
+                          <span className={`text-[11px] font-black uppercase tracking-wider ${isExactDuplicate ? 'text-amber-400' : 'opacity-50'}`}>
+                            {isExactDuplicate ? 'ON' : 'OFF'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-current/10 flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold opacity-85 hover:opacity-100">
+                          <input
+                            type="checkbox"
+                            checked={preferZeroTokenLocal}
+                            onChange={(e) => setPreferZeroTokenLocal(e.target.checked)}
+                            className="w-3.5 h-3.5 rounded border-amber-400 text-amber-500 focus:ring-amber-500"
+                          />
+                          <span>Browser-Only PitchNet Mode (0 AI Tokens / Works Offline)</span>
+                        </label>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -9494,7 +9972,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       audioMode === 'album' 
                         ? 'Describe the general vibe of the album...' 
                         : audioMode === 'full-midi'
-                          ? "Optional vibe context (e.g. 'dark emotional trap, heavy 808s, haunting piano, crisp rolling hats'). If uploading your track without a reference, MIDIs will match this vibe and fit your vocals. Leave blank to elevate your track's original vibe."
+                          ? "Optional vibe or sound-like prompt (e.g. 'recreate to sound like this reference track with punchy 808s, keep my vocals & melody stems, finish missing drums'). Upload 1+ stems or a reference track below."
                           : (audioMode === 'critique' ? t('critique_context_placeholder', { artist: placeholderArtist }) : t('vibe_context_placeholder', { artist: placeholderArtist }))
                     }
                     className={`w-full p-4 rounded-2xl text-xs font-medium transition-all outline-none border-2 ${
@@ -9506,7 +9984,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   />
                 </div>
 
-                {audioMode === 'critique' && (
+                {(audioMode === 'critique' || audioMode === 'full-midi') && (
                   <div className="flex flex-col gap-2 mb-4">
                     <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>
                       Reference Track (Optional)
@@ -9571,10 +10049,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   </div>
                 )}
                 
-                {(hasStems || audioMode === 'album') ? (
+                {(hasStems || audioMode === 'album' || audioMode === 'full-midi') ? (
                   <div className="flex flex-col gap-4">
                     <div className="flex justify-between items-center">
-                      <h3 className={`text-sm font-black uppercase tracking-widest ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>{audioMode === 'album' ? 'Album Tracks' : 'Stems'} ({stems.filter(s => s.file).length}/{stemsLimit})</h3>
+                      <h3 className={`text-sm font-black uppercase tracking-widest ${theme === 'coldest' ? 'text-slate-900' : 'text-white'}`}>{audioMode === 'album' ? 'Album Tracks' : audioMode === 'full-midi' ? 'Your Stems (Upload 1 or More)' : 'Stems'} ({stems.filter(s => s.file).length}/{stemsLimit})</h3>
                     </div>
 
                     {((dawType === 'REAPER' || dawType === 'Reaper')) ? (
@@ -9826,7 +10304,9 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                           <button
                             onClick={() => {
                               setStems(prev => prev.map(s => ({ ...s, file: null, status: 'empty' as const, mimeType: '' })));
-                              setHasStems(false);
+                              if (audioMode === 'critique') {
+                                setHasStems(false);
+                              }
                             }}
                             className={`p-4 rounded-xl text-center font-black transition-all border-2 ${
                               theme === 'coldest' 
@@ -10001,20 +10481,43 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       ))}
                     </div>
                     
-                    {stems.filter(s => s.file).length > 0 && (
+                    {(stems.filter(s => s.file).length > 0 || (audioMode === 'full-midi' && (!!referenceTrackFile || !!referenceTrack.trim()))) && (
                       <button 
-                        onClick={() => handleStemsSearch()}
+                        onClick={() => {
+                          if (stems.some(s => s.file)) {
+                            handleStemsSearch();
+                          } else {
+                            handleAudioSearch(referenceTrackFile, referenceTrack.trim() || undefined);
+                          }
+                        }}
                         disabled={loading} 
-                        className="w-full py-5 px-6 rounded-3xl font-black text-xs select-none shadow-xl hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:scale-100 flex flex-col items-center justify-center gap-2 bg-purple-600 text-white mt-2"
+                        className={`w-full py-5 px-6 rounded-3xl font-black text-xs select-none shadow-xl hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:scale-100 flex flex-col items-center justify-center gap-1 text-white mt-2 ${
+                          audioMode === 'full-midi' ? 'bg-amber-600 hover:bg-amber-500' : 'bg-purple-600 hover:bg-purple-500'
+                        }`}
                       >
-                        <span className="text-xl">📤</span>
-                        {audioAnalysisLoading ? t('analyzing') : 'Analyze Stems'}
+                        <span className="text-xl">{audioMode === 'full-midi' ? '🎛️' : '📤'}</span>
+                        <span>
+                          {audioAnalysisLoading
+                            ? (remakePhaseLabel || t('analyzing'))
+                            : audioMode === 'full-midi'
+                              ? (isExactDuplicate
+                                  ? 'Run PitchNet Exact Remake (MIDI + Clean Stems ZIP)'
+                                  : 'Generate Full MIDI Stems & Finish Song')
+                              : 'Analyze Stems'}
+                        </span>
+                        {audioMode === 'full-midi' && !audioAnalysisLoading && (
+                          <span className="text-[10px] font-medium opacity-85">
+                            {isExactDuplicate
+                              ? 'Splits Stems • Removes Bleed & Artifacts • Extracts PitchNet MIDIs • Zero Raw Audio Uploaded'
+                              : 'Matches True BPM & Even Bar Grid • Composes Missing Drums & Stems'}
+                          </span>
+                        )}
                       </button>
                     )}
                   </div>
                 ) : (
                   <div className="flex flex-col w-full gap-4">
-                    {audioMode === 'recipe' || audioMode === 'full-midi' ? (
+                    {audioMode === 'recipe' ? (
                       <div className="flex flex-col w-full gap-4">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           {/* Slot 1: Vibe File */}
@@ -10179,10 +10682,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                                 <span className="text-xl">🎛️</span>
                                 <span className="text-sm font-black uppercase tracking-wider text-center">
                                   {!vibeFile && recreateForFile
-                                    ? (audioMode === 'full-midi' ? 'Replace Beat with Full MIDIs (Fit Vocals)' : 'Replace Beat & Extract Recipe (Fit Vocals)')
+                                    ? 'Replace Beat & Extract Recipe (Fit Vocals)'
                                     : vibeFile && recreateForFile
-                                    ? (audioMode === 'full-midi' ? 'Recreate Vibe as Full MIDIs for Target' : 'Extract & Recreate Recipe for Target')
-                                    : (audioMode === 'full-midi' ? 'Generate Full MIDI Stems & Mix Guide' : 'Extract Beat Recipe')}
+                                    ? 'Extract & Recreate Recipe for Target'
+                                    : 'Extract Beat Recipe'}
                                 </span>
                                 <span className="text-[10px] font-medium opacity-80 mt-0.5 text-center">
                                   {!vibeFile && recreateForFile
@@ -10262,7 +10765,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
               </div>
               )}
 
-              {!isVerified && (hasStems || audioMode === 'album') && (
+              {!isVerified && (hasStems || audioMode === 'album' || audioMode === 'full-midi') && (
                 <div className="flex justify-center mt-4">
                   <div className="flex items-center justify-center overflow-visible" style={{ width: '260px', height: '52px' }}>
                     <div className="cf-turnstile origin-center scale-[0.8]"></div>
@@ -10272,12 +10775,14 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
 
               {loading && (
                 <div className="mt-4 animate-in fade-in slide-in-from-top-4 duration-500">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/60'}`}>
-                      {audioAnalysisLoading ? t('analyzing_audio_vibe') : t('architecting_beat_recipes')}
+                  <div className="flex justify-between items-center mb-2 gap-3">
+                    <span className={`text-[10px] font-black uppercase tracking-widest truncate ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/60'}`}>
+                      {remakePhaseLabel || (audioAnalysisLoading ? t('analyzing_audio_vibe') : t('architecting_beat_recipes'))}
                     </span>
-                    <span className={`text-[10px] font-black uppercase tracking-widest ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/60'}`}>
-                      {generationEta > 0 ? `~${generationEta}s remaining` : "Almost ready..."}
+                    <span className={`text-[10px] font-black uppercase tracking-widest shrink-0 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-600' : 'text-white/60'}`}>
+                      {remakePhaseLabel
+                        ? `${Math.round(generationProgress)}%`
+                        : (generationEta > 0 ? `~${generationEta}s remaining` : "Almost ready...")}
                     </span>
                   </div>
                   <div className="w-full bg-black/10 rounded-full h-2 overflow-hidden relative">
@@ -10450,25 +10955,26 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
               </div>
             )}
 
-            <section id="section-gear-rack" className={`p-6 sm:p-10 transition-colors ${mainBlurClass} border rounded-[3rem] sm:rounded-[4rem] shadow-xl mb-16 ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/40 border-white/10'}`}>
-              <div className="flex flex-col gap-4 pb-8">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
+            <section id="section-gear-rack" className={`p-4 sm:p-10 transition-colors ${mainBlurClass} border rounded-3xl sm:rounded-[4rem] shadow-xl mb-16 ${theme === 'coldest' ? 'bg-white/20 border-white/30' : theme === 'chef-mode' ? 'bg-white/40 border-white/30' : 'bg-black/40 border-white/10'}`}>
+              <div className="flex flex-col gap-5 pb-6 sm:pb-8">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 sm:gap-4">
                     {selectedFolder && (
                       <button 
                         onClick={() => setSelectedFolder(null)}
-                        className={`p-2 rounded-full transition-all hover:scale-105 active:scale-95 ${theme === 'coldest' ? 'bg-sky-100 text-sky-800 hover:bg-sky-200' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-800 hover:bg-orange-200' : 'bg-white/10 text-white hover:bg-white/20'}`}
+                        aria-label="Back to folders"
+                        className={`min-w-[44px] min-h-[44px] p-2.5 rounded-full flex items-center justify-center transition-all hover:scale-105 active:scale-95 ${theme === 'coldest' ? 'bg-sky-100 text-sky-800 hover:bg-sky-200' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-800 hover:bg-orange-200' : 'bg-white/10 text-white hover:bg-white/20'}`}
                       >
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
                         </svg>
                       </button>
                     )}
-                    <h3 className={`text-2xl font-black select-none ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+                    <h3 className={`text-xl sm:text-2xl font-black select-none ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
                       {selectedFolder ? selectedFolder : t('gear_rack')}
                     </h3>
                   </div>
-                  <div className="flex gap-4 items-center">
+                  <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-4 items-stretch sm:items-center w-full md:w-auto">
                     <select 
                       id="gear-rack-sort"
                       value={sortBy} 
@@ -10479,7 +10985,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                           setSelectedFolder(null); 
                         });
                       }}
-                      className={`py-2 px-4 rounded-full text-xs font-bold focus:outline-none transition-all ${isUpdatingSort ? 'opacity-50 grayscale' : ''} ${theme === 'coldest' ? 'bg-white/40 text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 text-slate-900' : 'bg-black/60 text-white'}`}
+                      className={`min-h-[44px] py-2.5 px-4 rounded-full text-xs font-bold focus:outline-none transition-all w-full sm:w-auto ${isUpdatingSort ? 'opacity-50 grayscale' : ''} ${theme === 'coldest' ? 'bg-white/40 text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 text-slate-900' : 'bg-black/60 text-white'}`}
                     >
                       <option value="type">{t('group_by_type')}</option>
                       <option value="vendor">{t('group_by_brand')}</option>
@@ -10492,43 +10998,43 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       placeholder={t('search_the_rack')} 
                       value={searchTerm} 
                       onChange={(e) => setSearchTerm(e.target.value)} 
-                      className={`py-4 px-8 text-sm font-bold focus:outline-none transition-all w-64 sm:w-96 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
+                      className={`min-h-[44px] py-3 px-5 sm:py-3.5 sm:px-7 text-sm font-bold focus:outline-none transition-all w-full sm:w-72 md:w-80 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
                     />
                   </div>
-                  
-                  {/* Add Manual Plugin */}
-                  <div className="flex flex-col items-center mt-6 w-full max-w-2xl">
-                     <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] opacity-80 mb-3 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
-                       Add New Plugins Manually
-                     </h4>
-                     <div className="flex flex-col sm:flex-row gap-3 w-full justify-center items-center">
-                       <input 
-                         type="text" 
-                         placeholder="Plugin Name" 
-                         value={manualPluginName} 
-                         onChange={(e) => setManualPluginName(e.target.value)} 
-                         className={`py-3 px-6 text-sm font-bold focus:outline-none transition-all w-full sm:w-64 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
-                       />
-                       <input 
-                         type="text" 
-                         placeholder="Brand / Vendor Name" 
-                         value={manualPluginBrand} 
-                         onChange={(e) => setManualPluginBrand(e.target.value)} 
-                         className={`py-3 px-6 text-sm font-bold focus:outline-none transition-all w-full sm:w-64 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
-                       />
-                       <button
-                         onClick={handleManualResearchAndAdd}
-                         disabled={isResearching || !manualPluginName.trim() || !manualPluginBrand.trim()}
-                         className={`py-3 px-6 rounded-full font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap shadow-lg hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-sky-500 text-white' : 'bg-white/20 text-white'}`}
-                       >
-                         {isResearching ? (
-                           <span className="flex items-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Researching...</span>
-                         ) : (
-                           "Research & Add"
-                         )}
-                       </button>
-                     </div>
-                  </div>
+                </div>
+                
+                {/* Add Manual Plugin */}
+                <div className="flex flex-col items-center w-full max-w-2xl mx-auto pt-1">
+                   <h4 className={`text-[10px] font-black uppercase tracking-[0.2em] opacity-80 mb-3 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
+                     Add New Plugins Manually
+                   </h4>
+                   <div className="flex flex-col sm:flex-row gap-3 w-full justify-center items-stretch sm:items-center">
+                     <input 
+                       type="text" 
+                       placeholder="Plugin Name" 
+                       value={manualPluginName} 
+                       onChange={(e) => setManualPluginName(e.target.value)} 
+                       className={`min-h-[44px] py-3 px-5 sm:px-6 text-sm font-bold focus:outline-none transition-all w-full sm:w-64 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
+                     />
+                     <input 
+                       type="text" 
+                       placeholder="Brand / Vendor Name" 
+                       value={manualPluginBrand} 
+                       onChange={(e) => setManualPluginBrand(e.target.value)} 
+                       className={`min-h-[44px] py-3 px-5 sm:px-6 text-sm font-bold focus:outline-none transition-all w-full sm:w-64 rounded-full ${theme === 'coldest' ? 'bg-white/40 border-white text-slate-800' : theme === 'chef-mode' ? 'bg-white/60 border-white text-slate-900' : 'bg-black/60 border-white/10 text-white'}`} 
+                     />
+                     <button
+                       onClick={handleManualResearchAndAdd}
+                       disabled={isResearching || !manualPluginName.trim() || !manualPluginBrand.trim()}
+                       className={`min-h-[44px] py-3 px-6 rounded-full font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap shadow-lg hover:scale-105 active:scale-95 disabled:opacity-50 disabled:scale-100 ${theme === 'coldest' || theme === 'chef-mode' ? 'bg-sky-500 text-white' : 'bg-white/20 text-white'}`}
+                     >
+                       {isResearching ? (
+                         <span className="flex items-center justify-center gap-2"><Loader2 className="w-3 h-3 animate-spin" /> Researching...</span>
+                       ) : (
+                         "Research & Add"
+                       )}
+                     </button>
+                   </div>
                 </div>
                 
 
@@ -10659,7 +11165,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
               {!selectedFolder && !searchTerm && (analogInstruments.length > 0 || analogHardware.length > 0) && (
                 <div className="mb-12">
                   <h4 className={`text-sm font-black uppercase tracking-widest mb-6 opacity-70 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>Real Instruments & Hardware</h4>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-6">
                     {[...analogInstruments, ...analogHardware].map((item, idx) => (
                       <HardwareCard 
                         key={`hw-${idx}`}
@@ -10718,19 +11224,19 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 {gearRackTab === 'jsfx' ? (
                   <>
                     {groupedJsfx && !selectedFolder ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-6">
                         {Object.entries(groupedJsfx).map(([groupName, groupPlugins]) => (
                           <div 
                             key={groupName}
                             onClick={() => setSelectedFolder(groupName)}
-                            className={`cursor-pointer group relative flex flex-col items-center justify-center p-6 rounded-[2rem] border transition-all hover:scale-105 active:scale-95 shadow-sm hover:shadow-xl ${theme === 'coldest' ? 'bg-white/60 border-sky-100 hover:bg-white/80' : theme === 'chef-mode' ? 'bg-white/60 border-orange-100 hover:bg-white/80' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+                            className={`cursor-pointer group relative flex flex-col items-center justify-center p-4 sm:p-6 rounded-2xl sm:rounded-[2rem] border transition-all hover:scale-105 active:scale-95 shadow-sm hover:shadow-xl ${theme === 'coldest' ? 'bg-white/60 border-sky-100 hover:bg-white/80' : theme === 'chef-mode' ? 'bg-white/60 border-orange-100 hover:bg-white/80' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
                           >
-                            <div className={`w-16 h-16 mb-4 rounded-2xl flex items-center justify-center shadow-inner ${theme === 'coldest' ? 'bg-sky-100 text-sky-600' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-600' : 'bg-black/40 text-white'}`}>
-                              <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <div className={`w-12 h-12 sm:w-16 sm:h-16 mb-3 sm:mb-4 rounded-2xl flex items-center justify-center shadow-inner ${theme === 'coldest' ? 'bg-sky-100 text-sky-600' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-600' : 'bg-black/40 text-white'}`}>
+                              <svg className="w-6 h-6 sm:w-8 sm:h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                               </svg>
                             </div>
-                            <h4 className="text-sm font-black text-center truncate w-full px-2">{groupName}</h4>
+                            <h4 className="text-xs sm:text-sm font-black text-center truncate w-full px-1 sm:px-2">{groupName}</h4>
                             <span className="text-[10px] font-bold opacity-50 mt-1 uppercase tracking-widest">{t('items_count', { count: groupPlugins.length })}</span>
                           </div>
                         ))}
@@ -10750,7 +11256,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                             ← Back to Folders
                           </button>
                         )}
-                        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                        <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
                           {filteredJsfx.map((jsfx, idx) => (
                             <JSFXCard 
                               key={`${jsfx.name}-${idx}`}
@@ -10773,19 +11279,19 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 ) : (
                   <>
                     {groupedPlugins && !selectedFolder ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-6">
                         {Object.entries(groupedPlugins).map(([groupName, groupPlugins]) => (
                           <div 
                             key={groupName}
                             onClick={() => setSelectedFolder(groupName)}
-                            className={`cursor-pointer group relative flex flex-col items-center justify-center p-6 rounded-[2rem] border transition-all hover:scale-105 active:scale-95 shadow-sm hover:shadow-xl ${theme === 'coldest' ? 'bg-white/60 border-sky-100 hover:bg-white/80' : theme === 'chef-mode' ? 'bg-white/60 border-orange-100 hover:bg-white/80' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+                            className={`cursor-pointer group relative flex flex-col items-center justify-center p-4 sm:p-6 rounded-2xl sm:rounded-[2rem] border transition-all hover:scale-105 active:scale-95 shadow-sm hover:shadow-xl ${theme === 'coldest' ? 'bg-white/60 border-sky-100 hover:bg-white/80' : theme === 'chef-mode' ? 'bg-white/60 border-orange-100 hover:bg-white/80' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
                           >
-                            <div className={`w-16 h-16 mb-4 rounded-2xl flex items-center justify-center shadow-inner ${theme === 'coldest' ? 'bg-sky-100 text-sky-600' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-600' : 'bg-black/40 text-white'}`}>
-                              <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <div className={`w-12 h-12 sm:w-16 sm:h-16 mb-3 sm:mb-4 rounded-2xl flex items-center justify-center shadow-inner ${theme === 'coldest' ? 'bg-sky-100 text-sky-600' : theme === 'chef-mode' ? 'bg-orange-100 text-orange-600' : 'bg-black/40 text-white'}`}>
+                              <svg className="w-6 h-6 sm:w-8 sm:h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
                               </svg>
                             </div>
-                            <h4 className="text-sm font-black text-center truncate w-full px-2">{groupName}</h4>
+                            <h4 className="text-xs sm:text-sm font-black text-center truncate w-full px-1 sm:px-2">{groupName}</h4>
                             <span className="text-[10px] font-bold opacity-50 mt-1 uppercase tracking-widest">{t('items_count', { count: groupPlugins.length })}</span>
                           </div>
                         ))}
@@ -10805,7 +11311,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                             ← Back to Folders
                           </button>
                         )}
-                        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                        <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-6">
                           {filteredPlugins.map((plugin, idx) => (
                             <PluginCard 
                               key={`${plugin.name}-${idx}`}

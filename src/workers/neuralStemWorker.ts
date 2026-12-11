@@ -41,7 +41,7 @@ function makeTrapezoidWindow(): Float32Array {
   return w;
 }
 
-async function fetchModelWithCache(): Promise<ArrayBuffer> {
+async function fetchModelWithCache(): Promise<Uint8Array> {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = { wasm: resolvedAsyncifyWasm };
 
@@ -58,7 +58,7 @@ async function fetchModelWithCache(): Promise<ArrayBuffer> {
         });
         const buf = await hit.arrayBuffer();
         if (buf.byteLength > 1024 * 1024) {
-          return buf;
+          return new Uint8Array(buf);
         }
       }
     }
@@ -78,7 +78,7 @@ async function fetchModelWithCache(): Promise<ArrayBuffer> {
   }
 
   const contentLength = Number(response.headers.get('content-length') || '0');
-  let buffer: ArrayBuffer;
+  let combined: Uint8Array;
 
   if (response.body) {
     const reader = response.body.getReader();
@@ -104,22 +104,25 @@ async function fetchModelWithCache(): Promise<ArrayBuffer> {
       }
     }
 
-    const combined = new Uint8Array(loaded);
+    combined = new Uint8Array(loaded);
     let offset = 0;
-    for (const c of chunks) {
-      combined.set(c, offset);
-      offset += c.byteLength;
+    for (let i = 0; i < chunks.length; i++) {
+      combined.set(chunks[i], offset);
+      offset += chunks[i].byteLength;
+      // Clear chunk references progressively so GC can reclaim streamed chunks early
+      (chunks as any)[i] = null;
     }
-    buffer = combined.buffer;
+    chunks.length = 0;
   } else {
-    buffer = await response.arrayBuffer();
+    combined = new Uint8Array(await response.arrayBuffer());
   }
 
-  if (cache && buffer.byteLength > 1024 * 1024) {
+  if (cache && combined.byteLength > 1024 * 1024) {
     try {
+      // Cache directly without copying to avoid doubling peak 272 MB heap allocation on mobile
       await cache.put(
         MODEL_URL,
-        new Response(buffer.slice(0), {
+        new Response(combined.buffer as ArrayBuffer, {
           headers: { 'Content-Type': 'application/octet-stream' },
         })
       );
@@ -128,21 +131,30 @@ async function fetchModelWithCache(): Promise<ArrayBuffer> {
     }
   }
 
-  return buffer;
+  return combined;
 }
 
-async function ensureSession(): Promise<{ session: ort.InferenceSession; backend: 'webgpu' | 'wasm' }> {
+async function ensureSession(isLowMemory = false): Promise<{ session: ort.InferenceSession; backend: 'webgpu' | 'wasm' }> {
   if (cachedSession) {
     return { session: cachedSession, backend: cachedBackend };
   }
 
-  const buffer = await fetchModelWithCache();
+  let weightBytes: Uint8Array | null = await fetchModelWithCache();
 
   self.postMessage({
     type: 'phase',
     pct: 24,
-    label: 'Compiling HTDemucs 6-Stem Neural Graph (WebGPU / WASM)...'
+    label: isLowMemory
+      ? 'Compiling HTDemucs 6-Stem Neural Graph (Mobile Low-RAM Mode)...'
+      : 'Compiling HTDemucs 6-Stem Neural Graph (WebGPU / WASM)...'
   });
+
+  const sessionOpts: ort.InferenceSession.SessionOptions = {
+    graphOptimizationLevel: 'disabled',
+    enableCpuMemArena: !isLowMemory,
+    enableMemPattern: !isLowMemory,
+    executionMode: 'sequential',
+  };
 
   // Model graph is pre-folded offline; disabling ORT graph re-optimization avoids extra RAM spikes
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator && !!(navigator as any).gpu;
@@ -150,10 +162,11 @@ async function ensureSession(): Promise<{ session: ort.InferenceSession; backend
     try {
       const adapter = await (navigator as any).gpu.requestAdapter();
       if (adapter) {
-        cachedSession = await ort.InferenceSession.create(buffer, {
+        cachedSession = await ort.InferenceSession.create(weightBytes, {
+          ...sessionOpts,
           executionProviders: ['webgpu', 'wasm'],
-          graphOptimizationLevel: 'disabled',
         });
+        weightBytes = null;
         cachedBackend = 'webgpu';
         return { session: cachedSession, backend: cachedBackend };
       }
@@ -162,16 +175,17 @@ async function ensureSession(): Promise<{ session: ort.InferenceSession; backend
     }
   }
 
-  cachedSession = await ort.InferenceSession.create(buffer, {
+  cachedSession = await ort.InferenceSession.create(weightBytes!, {
+    ...sessionOpts,
     executionProviders: ['wasm'],
-    graphOptimizationLevel: 'disabled',
   });
+  weightBytes = null;
   cachedBackend = 'wasm';
   return { session: cachedSession, backend: cachedBackend };
 }
 
-async function runSixStemInference(left: Float32Array, right: Float32Array) {
-  const { session, backend } = await ensureSession();
+async function runSixStemInference(left: Float32Array, right: Float32Array, isLowMemory = false) {
+  const { session, backend } = await ensureSession(isLowMemory);
   const totalSamples = left.length;
   const numSegments = Math.max(1, Math.ceil(Math.max(0, totalSamples - N_SAMPLES) / STRIDE) + 1);
   const window = makeTrapezoidWindow();
@@ -184,13 +198,14 @@ async function runSixStemInference(left: Float32Array, right: Float32Array) {
 
   const inputName = session.inputNames[0];
   const outputName = session.outputNames[0];
+  const mix = new Float32Array(2 * N_SAMPLES);
 
   let segIdx = 0;
   for (let start = 0; start < totalSamples; start += STRIDE) {
     const end = Math.min(start + N_SAMPLES, totalSamples);
     const clen = end - start;
 
-    const mix = new Float32Array(2 * N_SAMPLES);
+    mix.fill(0);
     mix.set(left.subarray(start, end), 0);
     mix.set(right.subarray(start, end), N_SAMPLES);
 
@@ -263,7 +278,8 @@ self.onmessage = async (event: MessageEvent) => {
   try {
     const left = new Float32Array(msg.left);
     const right = new Float32Array(msg.right);
-    const { backend, stems } = await runSixStemInference(left, right);
+    const isLowMemory = Boolean(msg.isLowMemory);
+    const { backend, stems } = await runSixStemInference(left, right, isLowMemory);
 
     const transfer: Transferable[] = [];
     for (const key of SOURCES) {

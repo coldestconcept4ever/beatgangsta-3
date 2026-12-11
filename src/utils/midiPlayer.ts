@@ -1,4 +1,5 @@
 import MidiPlayer from 'midi-player-js';
+import { getSharedAudioContext, unlockAudioContext } from './mobileAudio';
 
 let audioCtx: AudioContext | null = null;
 let activeOscillators: Map<number, { osc: OscillatorNode, gain: GainNode, noiseSource?: AudioBufferSourceNode }> = new Map();
@@ -18,20 +19,13 @@ const createNoiseBuffer = (ctx: AudioContext) => {
 const noteToFreq = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
 
 export const initAudio = () => {
-  if (!audioCtx) {
-    audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-  }
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
+  audioCtx = unlockAudioContext();
   return audioCtx;
 };
 
 export const resumeAudio = async () => {
-  if (!audioCtx) {
-    initAudio();
-  }
-  if (audioCtx && audioCtx.state === 'suspended') {
+  audioCtx = getSharedAudioContext();
+  if (audioCtx.state === 'suspended') {
     await audioCtx.resume();
   }
   return audioCtx;

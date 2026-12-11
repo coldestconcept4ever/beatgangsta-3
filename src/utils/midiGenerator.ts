@@ -450,6 +450,7 @@ export const generateMidiTrack = (
   const track = new MidiWriter.Track();
   track.addTrackName(instrument);
   track.setTempo(bpm);
+  track.setTimeSignature(4, 4);
 
   if (midiNotes && midiNotes.length > 0) {
     const customEvents: MidiWriter.NoteEvent[] = [];
@@ -462,14 +463,19 @@ export const generateMidiTrack = (
     for (const note of midiNotes) {
       origBeats += getBeats(note.wait) + getBeats(note.duration);
     }
-    // Default to at least 1 bar (4 beats) if notes have no duration specified
-    if (origBeats <= 0) origBeats = 4;
+    // Snap phrase loop length to a clean grid boundary so repetitions never drift off-beat
+    let loopCycleBeats = 4;
+    if (origBeats > 0) {
+      if (origBeats <= 1.05) loopCycleBeats = 1;
+      else if (origBeats <= 2.05) loopCycleBeats = 2;
+      else loopCycleBeats = Math.max(4, Math.ceil((origBeats - 0.001) / 4) * 4);
+    }
 
     const targetBeats = bars * 4;
     let placedBeats = 0;
     let previousTicks = 0;
 
-    // Loop the phrase cleanly to fill targetBeats without time-stretching note lengths or pitches
+    // Loop the phrase cleanly on exact bar/grid boundaries to fill targetBeats
     while (placedBeats < targetBeats) {
       const loopStartBeat = placedBeats;
       let cumulativeNoteBeats = 0;
@@ -504,17 +510,20 @@ export const generateMidiTrack = (
         }));
       }
 
-      placedBeats += origBeats;
+      placedBeats += loopCycleBeats;
     }
 
-    // Ensure the track ends cleanly at exact bar boundary with All Notes Off (CC 123)
+    if (customEvents.length > 0) {
+      track.addEvent(customEvents);
+    }
+
+    // Ensure the track ends cleanly at exact bar boundary with All Notes Off (CC 123) AFTER events
     const totalTicks = Math.round(targetBeats * 128);
     if (previousTicks < totalTicks) {
       const trailingWait = Math.max(0, totalTicks - previousTicks);
       track.controllerChange(123, 0, 1, trailingWait);
     }
 
-    track.addEvent(customEvents);
     return track;
   }
 
@@ -815,11 +824,16 @@ export const getFullSongArrangement = (
   detectedSectionLengths?: Record<string, number>,
   targetTotalBars?: number
 ): SongArrangementPart[] => {
-  const introBars = detectedSectionLengths?.intro || 8;
-  const hookBars = detectedSectionLengths?.hook || 8;
-  const verseBars = detectedSectionLengths?.verse || 16;
-  const bridgeBars = detectedSectionLengths?.bridge || 8;
-  const outroBars = detectedSectionLengths?.outro || 8;
+  const snapEvenBars = (val: unknown, fallback: number): number => {
+    const n = typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : fallback;
+    return Math.max(2, Math.round(n / 2) * 2);
+  };
+
+  const introBars = snapEvenBars(detectedSectionLengths?.intro, 8);
+  const hookBars = snapEvenBars(detectedSectionLengths?.hook, 8);
+  const verseBars = snapEvenBars(detectedSectionLengths?.verse, 16);
+  const bridgeBars = snapEvenBars(detectedSectionLengths?.bridge, 8);
+  const outroBars = snapEvenBars(detectedSectionLengths?.outro, 8);
 
   // Standard radio/commercial full-length arrangement (88 bars standard)
   const baseStructure: SongArrangementPart[] = [
@@ -836,23 +850,22 @@ export const getFullSongArrangement = (
 
   const baseTotalBars = baseStructure.reduce((sum, p) => sum + p.bars, 0);
 
-  // If no targetTotalBars is provided or it matches baseTotalBars, return baseStructure
   if (!targetTotalBars || targetTotalBars <= 0) {
     return baseStructure;
   }
 
-  // If targetTotalBars is greater than baseTotalBars, expand the arrangement dynamically
-  if (targetTotalBars > baseTotalBars) {
+  // Keep targetTotalBars integer & snap sections onto clean even phrase boundaries so
+  // Intro -> Hook -> Verse -> Hook transitions hit dead-on bar grid markers
+  const normalizedTarget = Math.max(2, Math.round(targetTotalBars));
+
+  if (normalizedTarget > baseTotalBars) {
     const parts = [...baseStructure];
-    let currentBars = baseTotalBars;
+    const outroPart = parts.pop()!;
+    let currentBars = baseTotalBars - outroPart.bars;
     let extraCycle = 3;
 
-    // Remove the outro temporarily so it stays at the very end
-    const outroPart = parts.pop()!;
-    currentBars -= outroPart.bars;
-
-    while (currentBars + outroPart.bars < targetTotalBars) {
-      const remainingBeforeOutro = targetTotalBars - currentBars - outroPart.bars;
+    while (currentBars + outroPart.bars < normalizedTarget) {
+      const remainingBeforeOutro = normalizedTarget - currentBars - outroPart.bars;
       if (remainingBeforeOutro >= verseBars + hookBars) {
         parts.push({ section: 'verse', label: `Verse ${extraCycle}`, bars: verseBars });
         parts.push({ section: 'hook', label: `Hook ${extraCycle + 2}`, bars: hookBars });
@@ -861,50 +874,105 @@ export const getFullSongArrangement = (
       } else if (remainingBeforeOutro >= hookBars) {
         parts.push({ section: 'hook', label: `Hook ${extraCycle + 2}`, bars: hookBars });
         currentBars += hookBars;
-      } else if (remainingBeforeOutro > 0) {
-        parts.push({ section: 'verse', label: `Extension`, bars: remainingBeforeOutro });
-        currentBars += remainingBeforeOutro;
+      } else if (remainingBeforeOutro >= 2) {
+        const extBars = remainingBeforeOutro % 2 === 0 ? remainingBeforeOutro : Math.max(2, remainingBeforeOutro - 1);
+        parts.push({ section: 'verse', label: `Verse Extension`, bars: extBars });
+        currentBars += extBars;
         break;
       } else {
         break;
       }
     }
 
-    // Now add the outro, adjusting its length if needed to hit targetTotalBars exactly
-    const remainingForOutro = Math.max(1, targetTotalBars - currentBars);
+    const remainingForOutro = Math.max(2, normalizedTarget - currentBars);
     parts.push({ section: 'outro', label: 'Outro', bars: remainingForOutro });
     return parts;
   }
 
-  // If targetTotalBars is less than baseTotalBars (shorter track, e.g. 60 bars)
-  if (targetTotalBars < baseTotalBars) {
-    const parts: SongArrangementPart[] = [];
-    let currentBars = 0;
+  if (normalizedTarget < baseTotalBars) {
+    let parts: SongArrangementPart[] = baseStructure.map(p => ({ ...p }));
+    let excess = baseTotalBars - normalizedTarget;
 
-    const sequence: SongArrangementPart[] = [
-      { section: 'intro', label: 'Intro', bars: Math.min(introBars, Math.max(2, Math.floor(targetTotalBars * 0.1))) },
-      { section: 'hook', label: 'Hook 1', bars: hookBars },
-      { section: 'verse', label: 'Verse 1', bars: verseBars },
-      { section: 'hook', label: 'Hook 2', bars: hookBars },
-      { section: 'bridge', label: 'Bridge', bars: bridgeBars },
-      { section: 'hook', label: 'Hook 3', bars: hookBars },
-      { section: 'outro', label: 'Outro', bars: outroBars },
-    ];
+    const removeByLabel = (labelToRemove: string) => {
+      const idx = parts.findIndex(p => p.label === labelToRemove);
+      if (idx !== -1 && parts[idx].bars <= excess && parts.length > 2) {
+        excess -= parts[idx].bars;
+        parts.splice(idx, 1);
+      }
+    };
 
-    for (const item of sequence) {
-      if (currentBars >= targetTotalBars) break;
-      const available = targetTotalBars - currentBars;
-      if (available <= 0) break;
-      const barsToTake = Math.min(item.bars, available);
-      parts.push({ section: item.section, label: item.label, bars: barsToTake });
-      currentBars += barsToTake;
+    const trimByLabel = (labelToTrim: string, minBars: number) => {
+      if (excess <= 0) return;
+      const part = parts.find(p => p.label === labelToTrim);
+      if (!part || part.bars <= minBars) return;
+      const maxReducible = part.bars - minBars;
+      const stepReduction = excess >= 2
+        ? Math.min(maxReducible, Math.floor(excess / 2) * 2)
+        : Math.min(maxReducible, excess);
+      if (stepReduction > 0) {
+        part.bars -= stepReduction;
+        excess -= stepReduction;
+      }
+    };
+
+    // 1. Gentle trims first for minor length differences (e.g. 88 -> 84/86 bars)
+    trimByLabel('Outro', normalizedTarget >= 32 ? 4 : 2);
+    trimByLabel('Bridge', 4);
+    trimByLabel('Verse 2', 12);
+
+    // 2. Drop optional late sections cleanly if larger shortening is needed (e.g. 72 bars)
+    if (excess >= hookBars) removeByLabel('Hook 4');
+    if (excess >= 4) removeByLabel('Bridge');
+    trimByLabel('Verse 2', 8);
+
+    // 3. Drop Verse 2 / Hook 3 for medium-short tracks (e.g. 48-64 bars)
+    if (excess >= 8) {
+      removeByLabel('Verse 2');
+      removeByLabel('Hook 3');
+    }
+    trimByLabel('Intro', 4);
+    trimByLabel('Verse 1', 8);
+
+    // 4. General balanced pass if normalizedTarget is very short (< 40 bars)
+    const fallbackOrder = ['Outro', 'Hook 3', 'Bridge', 'Verse 2', 'Hook 2', 'Verse 1', 'Hook 1', 'Intro'];
+    let guard = 0;
+    while (excess > 0 && guard < 20) {
+      guard++;
+      for (const lbl of fallbackOrder) {
+        if (excess <= 0) break;
+        const p = parts.find(item => item.label === lbl);
+        if (p && p.bars > 2) {
+          const take = excess >= 2 ? Math.min(p.bars - 2, 2) : 1;
+          p.bars -= take;
+          excess -= take;
+        }
+      }
+      // If still excess and multiple parts remain, drop later non-essential parts cleanly
+      if (excess > 0 && parts.length > 3) {
+        const dropIdx = parts.findIndex(p => p.label === 'Bridge' || p.label === 'Hook 4' || p.label === 'Hook 3' || p.label === 'Verse 2');
+        if (dropIdx !== -1) {
+          excess -= parts[dropIdx].bars;
+          parts.splice(dropIdx, 1);
+        } else {
+          break;
+        }
+      }
     }
 
-    if (currentBars < targetTotalBars) {
-      const last = parts[parts.length - 1];
-      if (last) {
-        last.bars += (targetTotalBars - currentBars);
-      }
+    // Re-number Hooks and Verses sequentially so labels stay clean (Hook 1, Hook 2, Hook 3...)
+    let hookNum = 1;
+    let verseNum = 1;
+    parts = parts.map(p => {
+      if (p.section === 'hook') return { ...p, label: `Hook ${hookNum++}` };
+      if (p.section === 'verse') return { ...p, label: `Verse ${verseNum++}` };
+      return p;
+    });
+
+    // If dropping a late block dipped slightly below normalizedTarget, absorb onto Verse/Outro cleanly
+    const currentSum = parts.reduce((sum, p) => sum + p.bars, 0);
+    if (currentSum !== normalizedTarget && parts.length > 0) {
+      const targetPart = parts.find(p => p.section === 'outro') || parts[parts.length - 1];
+      targetPart.bars = Math.max(2, targetPart.bars + (normalizedTarget - currentSum));
     }
 
     return parts;
@@ -931,6 +999,7 @@ export const generateFullSongMidiTrack = (
   const track = new MidiWriter.Track();
   track.addTrackName(`${instrument} (Full Song)`);
   track.setTempo(bpm);
+  track.setTimeSignature(4, 4);
 
   const arrangement = getFullSongArrangement(detectedSectionLengths, targetTotalBars);
 
@@ -979,7 +1048,15 @@ export const generateFullSongMidiTrack = (
       for (const n of sectionNotes) {
         origBeats += getBeats(n.wait) + getBeats(n.duration);
       }
-      if (origBeats <= 0) origBeats = 4;
+
+      // Snap phrase length to an exact bar-grid multiple (or exact 1/2 beat divisor if <= 2 beats)
+      // so every loop repeat inside Intro/Hook/Verse/Bridge/Outro stays 100% locked on Beat 1
+      let loopCycleBeats = 4;
+      if (origBeats > 0) {
+        if (origBeats <= 1.05) loopCycleBeats = 1;
+        else if (origBeats <= 2.05) loopCycleBeats = 2;
+        else loopCycleBeats = Math.max(4, Math.ceil((origBeats - 0.001) / 4) * 4);
+      }
 
       let placedBeats = 0;
       while (placedBeats < sectionDurationBeats) {
@@ -1014,7 +1091,7 @@ export const generateFullSongMidiTrack = (
           }));
         }
 
-        placedBeats += origBeats;
+        placedBeats += loopCycleBeats;
       }
     }
 
@@ -1056,6 +1133,7 @@ export const generateFullSongDrumMidi = (
   const track = new MidiWriter.Track();
   track.addTrackName(`${recipeTitle} - Full Drums Arrangement`);
   track.setTempo(bpm);
+  track.setTimeSignature(4, 4);
 
   let currentTimelineBeat = 0;
   let previousStretchedTicks = 0;
@@ -1084,22 +1162,23 @@ export const generateFullSongDrumMidi = (
       }
       const sectionHits: DrumNoteHit[] = [];
 
-      for (const { part, pitch, isDT } of drumParts) {
-        if (!part || !Array.isArray(part.steps) || part.steps.length === 0) continue;
+      for (const { part: dPart, pitch, isDT } of drumParts) {
+        if (!dPart || !Array.isArray(dPart.steps) || dPart.steps.length === 0) continue;
         const stepsPerBar = isDT ? 32 : 16;
         const beatsPerStep = isDT ? 0.125 : 0.25;
 
         let maxStepInPart = 16;
-        part.steps.forEach((s: any) => {
+        dPart.steps.forEach((s: any) => {
           const stepNum = typeof s === 'number' ? s : s.step;
           if (stepNum > maxStepInPart) maxStepInPart = stepNum;
         });
-        const patternBars = Math.max(4, Math.ceil(maxStepInPart / stepsPerBar));
+        const rawBars = Math.max(1, Math.ceil(maxStepInPart / stepsPerBar));
+        const patternBars = rawBars <= 2 ? rawBars : Math.ceil(rawBars / 4) * 4;
         const patternDurationBeats = patternBars * 4;
 
         let placedBeats = 0;
         while (placedBeats < sectionDurationBeats) {
-          part.steps.forEach((s: any) => {
+          dPart.steps.forEach((s: any) => {
             const stepNum = typeof s === 'number' ? s : s.step;
             let velocity = 100;
             if (typeof s === 'object' && s.velocity !== undefined) {
@@ -1203,6 +1282,7 @@ export const generateFullSongDrumPartMidi = (
   const track = new MidiWriter.Track();
   track.addTrackName(`${recipeTitle} - ${partNameMap[partType] || partType} (Full Song)`);
   track.setTempo(bpm);
+  track.setTimeSignature(4, 4);
 
   let currentTimelineBeat = 0;
   let previousStretchedTicks = 0;
@@ -1266,16 +1346,25 @@ export const generateFullSongDrumPartMidi = (
         const stepNum = typeof s === 'number' ? s : s.step;
         if (stepNum > maxStepInPart) maxStepInPart = stepNum;
       });
-      // A pattern spans however many bars it covers (minimum 1 bar)
-      const patternBars = Math.max(1, Math.ceil(maxStepInPart / stepsPerBar));
+      // Snap pattern loop length cleanly to 1, 2, or 4-bar multiples so phrases stay grid-locked
+      const rawPatternBars = Math.max(1, Math.ceil(maxStepInPart / stepsPerBar));
+      const patternBars = rawPatternBars <= 2 ? rawPatternBars : Math.ceil(rawPatternBars / 4) * 4;
       const patternDurationBeats = patternBars * 4;
 
-      // Sort steps in chronological order
-      const sortedSteps = [...drumPartObj.steps].sort((a: any, b: any) => {
-        const stepA = typeof a === 'number' ? a : a.step;
-        const stepB = typeof b === 'number' ? b : b.step;
-        return stepA - stepB;
-      });
+      // Deduplicate & sort steps in chronological order so duplicate step entries never drift ticks
+      const seenStepNums = new Set<number>();
+      const sortedSteps = [...drumPartObj.steps]
+        .filter((s: any) => {
+          const stepNum = Math.round(typeof s === 'number' ? s : s.step);
+          if (!Number.isFinite(stepNum) || stepNum < 1 || seenStepNums.has(stepNum)) return false;
+          seenStepNums.add(stepNum);
+          return true;
+        })
+        .sort((a: any, b: any) => {
+          const stepA = typeof a === 'number' ? a : a.step;
+          const stepB = typeof b === 'number' ? b : b.step;
+          return stepA - stepB;
+        });
 
       let placedBeats = 0;
       while (placedBeats < sectionDurationBeats) {
@@ -1291,7 +1380,7 @@ export const generateFullSongDrumPartMidi = (
           if (hitBeat < sectionStartBeat + sectionDurationBeats) {
             const startTick = Math.round(hitBeat * 128);
             const waitTicks = Math.max(0, startTick - previousStretchedTicks);
-            const durationTicks = 16;
+            const durationTicks = Math.min(16, Math.max(1, Math.round((sectionStartBeat + sectionDurationBeats) * 128) - startTick));
             previousStretchedTicks = startTick + durationTicks;
 
             customEvents.push(new MidiWriter.NoteEvent({

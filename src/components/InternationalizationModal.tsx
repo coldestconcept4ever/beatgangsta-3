@@ -93,7 +93,7 @@ export const InternationalizationModal: React.FC<InternationalizationModalProps>
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center p-2 sm:p-4">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -105,11 +105,12 @@ export const InternationalizationModal: React.FC<InternationalizationModalProps>
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
-            className={`relative w-full max-w-lg p-8 rounded-[3rem] border shadow-2xl ${styles.bg}`}
+            className={`relative w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-8 rounded-3xl sm:rounded-[3rem] border shadow-2xl ${styles.bg}`}
           >
             <button 
               onClick={onClose}
-              className="absolute top-6 right-6 p-2 rounded-full hover:bg-current/10 transition-colors"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-current/10 transition-colors"
+              aria-label="Close"
             >
               <X className="w-6 h-6" />
             </button>

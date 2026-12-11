@@ -96,23 +96,23 @@ export const Vault: React.FC<VaultProps> = ({
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-2 sm:p-6 bg-black/60 backdrop-blur-xl animate-in fade-in duration-300" onClick={(e) => { e.stopPropagation(); onClose(); }}>
-      <div className={`w-full max-w-6xl h-[95vh] lg:max-h-[90vh] overflow-hidden flex flex-col rounded-[2rem] sm:rounded-[4rem] border shadow-2xl relative ${containerClasses} transition-colors duration-700`} onClick={(e) => e.stopPropagation()}>
-        <button id="btn-close-vault" type="button" onClick={(e) => { e.stopPropagation(); onClose(); }} className="absolute top-4 right-4 sm:top-8 sm:right-8 p-2 rounded-full hover:bg-black/5 transition-all z-20">
+      <div className={`w-full max-w-6xl h-[94dvh] max-h-[94dvh] lg:max-h-[90vh] overflow-hidden flex flex-col rounded-3xl sm:rounded-[4rem] border shadow-2xl relative ${containerClasses} transition-colors duration-700`} onClick={(e) => e.stopPropagation()}>
+        <button id="btn-close-vault" type="button" aria-label="Close Vault" onClick={(e) => { e.stopPropagation(); onClose(); }} className="absolute top-3 right-3 sm:top-8 sm:right-8 min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-black/5 transition-all z-20 flex items-center justify-center">
            <svg className="w-6 h-6 sm:w-8 sm:h-8 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
 
         <div className="flex flex-col lg:flex-row flex-1 overflow-hidden">
           {/* Sidebar */}
-          <aside className="w-full lg:w-80 border-b lg:border-b-0 lg:border-r border-black/5 p-4 sm:p-6 lg:p-8 flex flex-col gap-4 lg:gap-6 flex-shrink-0">
-            <header className="pr-10 lg:pr-0">
+          <aside className="w-full lg:w-80 border-b lg:border-b-0 lg:border-r border-black/5 p-4 sm:p-6 lg:p-8 flex flex-col gap-3 lg:gap-6 flex-shrink-0">
+            <header className="pr-12 lg:pr-0">
               <h2 className="text-xl sm:text-2xl font-black tracking-tighter mb-1">{t('vault')}</h2>
               <p className={`text-[9px] sm:text-[10px] font-black uppercase tracking-widest ${theme === 'coldest' ? 'text-sky-400' : 'opacity-60'}`}>{t('session_records')}</p>
             </header>
 
-            <div className="flex flex-col gap-2 mt-4">
+            <div className="grid grid-cols-2 lg:flex lg:flex-col gap-2 mt-1 lg:mt-4">
               <button
                 onClick={() => setActiveTab('recipes')}
-                className={`w-full px-6 py-4 rounded-2xl text-left font-black text-xs uppercase tracking-widest transition-all flex items-center justify-between ${
+                className={`w-full px-4 py-3 lg:px-6 lg:py-4 rounded-2xl text-left font-black text-xs uppercase tracking-widest transition-all flex items-center justify-between min-h-[44px] ${
                   activeTab === 'recipes' 
                     ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-lg' : 'bg-white text-black shadow-lg')
                     : (theme === 'coldest' ? 'hover:bg-black/5' : 'hover:bg-white/5')
@@ -123,7 +123,7 @@ export const Vault: React.FC<VaultProps> = ({
               </button>
               <button
                 onClick={() => setActiveTab('critiques')}
-                className={`w-full px-6 py-4 rounded-2xl text-left font-black text-xs uppercase tracking-widest transition-all flex items-center justify-between ${
+                className={`w-full px-4 py-3 lg:px-6 lg:py-4 rounded-2xl text-left font-black text-xs uppercase tracking-widest transition-all flex items-center justify-between min-h-[44px] ${
                   activeTab === 'critiques' 
                     ? (theme === 'coldest' ? 'bg-sky-500 text-white shadow-lg' : theme === 'crazy-bird' ? 'bg-white text-black shadow-lg' : theme === 'hustle-time' ? 'bg-emerald-500 text-white shadow-lg' : 'bg-orange-500 text-white shadow-lg')
                     : (theme === 'coldest' ? 'hover:bg-black/5' : 'hover:bg-white/5')

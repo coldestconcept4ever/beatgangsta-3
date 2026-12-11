@@ -66,28 +66,29 @@ export const FriendsInfoModal: React.FC<FriendsInfoModalProps> = ({ theme, onClo
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[500] flex items-center justify-center p-4 sm:p-8 bg-black/60 backdrop-blur-2xl"
+      className="fixed inset-0 z-[500] flex items-center justify-center p-2 sm:p-8 bg-black/60 backdrop-blur-2xl"
     >
       <motion.div 
         initial={{ scale: 0.9, y: 20 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.9, y: 20 }}
-        className={`w-full max-w-5xl max-h-[90vh] lg:max-h-[95vh] overflow-y-auto rounded-[3rem] sm:rounded-[5rem] lg:rounded-[3rem] border ${s.border} ${s.bg} ${s.text} shadow-2xl relative p-8 sm:p-16 lg:p-8 lg:py-6`}
+        className={`w-full max-w-5xl max-h-[92dvh] lg:max-h-[95dvh] overflow-y-auto rounded-3xl sm:rounded-[5rem] lg:rounded-[3rem] border ${s.border} ${s.bg} ${s.text} shadow-2xl relative p-5 sm:p-16 lg:p-8 lg:py-6`}
       >
         <button 
           onClick={onClose}
-          className="absolute top-8 right-8 sm:top-12 sm:right-12 lg:top-6 lg:right-6 p-3 rounded-full hover:bg-black/5 transition-all z-20"
+          aria-label="Close Credits"
+          className="absolute top-4 right-4 sm:top-12 sm:right-12 lg:top-6 lg:right-6 min-w-[44px] min-h-[44px] p-2.5 rounded-full hover:bg-black/5 transition-all z-20 flex items-center justify-center"
         >
-          <svg className="w-8 h-8 lg:w-6 lg:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="w-7 h-7 lg:w-6 lg:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
 
-        <div className="text-center mb-16 lg:mb-6">
-          <h1 className={`text-5xl sm:text-8xl lg:text-5xl ${s.titleClass} mb-4 lg:mb-1`}>{s.title}</h1>
+        <div className="text-center mb-8 sm:mb-16 lg:mb-6 pt-4 sm:pt-0">
+          <h1 className={`text-4xl sm:text-8xl lg:text-5xl ${s.titleClass} mb-2 sm:mb-4 lg:mb-1`}>{s.title}</h1>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-12 lg:gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-12 lg:gap-4">
           {/* coldestconcept */}
           <div className={`p-8 sm:p-12 lg:p-5 lg:px-6 rounded-[4rem] lg:rounded-[2.5rem] ${s.cardBg} border ${s.border} flex flex-col items-center text-center group hover:scale-[1.02] transition-all duration-700`}>
             <Avatar 

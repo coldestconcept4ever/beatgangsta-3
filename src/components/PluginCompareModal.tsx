@@ -80,36 +80,36 @@ export const PluginCompareModal: React.FC<PluginCompareModalProps> = ({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[400000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-[400000] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm"
     >
-      <div className={`w-full max-w-6xl h-[90vh] rounded-[2rem] border shadow-2xl overflow-hidden flex flex-col ${containerClasses}`}>
-        <div className="p-6 border-b border-black/5 flex items-center justify-between">
-          <h2 className="text-2xl font-black tracking-tighter">{t('plugin_comparison')}</h2>
-          <button onClick={onClose} className="p-2 rounded-full hover:bg-black/5 transition-all">
+      <div className={`w-full max-w-6xl h-[92dvh] max-h-[92dvh] rounded-2xl sm:rounded-[2rem] border shadow-2xl overflow-hidden flex flex-col ${containerClasses}`}>
+        <div className="p-4 sm:p-6 border-b border-black/5 flex items-center justify-between gap-2">
+          <h2 className="text-lg sm:text-2xl font-black tracking-tighter truncate">{t('plugin_comparison')}</h2>
+          <button onClick={onClose} aria-label="Close Comparison" className="min-w-[44px] min-h-[44px] p-2 rounded-full hover:bg-black/5 transition-all flex items-center justify-center shrink-0">
             <X className="w-6 h-6" />
           </button>
         </div>
-        <div className="flex-1 flex overflow-hidden">
-          <div className="flex-1 border-r border-black/5 flex flex-col">
-            <div className="p-4 border-b border-black/5">
+        <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
+          <div className="flex-1 border-b md:border-b-0 md:border-r border-black/5 flex flex-col max-h-[44dvh] md:max-h-none min-h-0">
+            <div className="p-3 sm:p-4 border-b border-black/5">
               <input 
                 type="text" 
                 placeholder={t('search_your_gear')} 
                 value={userSearch} 
                 onChange={(e) => setUserSearch(e.target.value)}
-                className="w-full p-2 rounded-lg bg-black/5 text-xs"
+                className="w-full p-2.5 rounded-lg bg-black/5 text-xs"
               />
             </div>
             {renderGearList(userPlugins, userGear, userSearch)}
           </div>
-          <div className="flex-1 flex flex-col">
-            <div className="p-4 border-b border-black/5">
+          <div className="flex-1 flex flex-col min-h-0">
+            <div className="p-3 sm:p-4 border-b border-black/5">
               <input 
                 type="text" 
                 placeholder={t('search_friends_gear')} 
                 value={friendSearch} 
                 onChange={(e) => setFriendSearch(e.target.value)}
-                className="w-full p-2 rounded-lg bg-black/5 text-xs"
+                className="w-full p-2.5 rounded-lg bg-black/5 text-xs"
               />
             </div>
             {renderGearList(friendPlugins, friendGear, friendSearch)}

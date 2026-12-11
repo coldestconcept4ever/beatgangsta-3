@@ -4045,7 +4045,32 @@ export const generateContentViaBackend = async (model: string, prompt: string, c
     config
   });
 };
-export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBase64: string | null, audioUrl: string | null, mimeType: string, analogInstruments: Hardware[] = [], analogHardware: Hardware[] = [], drumKits: Hardware[] = [], excludeAnalog: boolean = false, dawType: string | null = null, starredPlugins: string[] = [], isGangstaVox: boolean = false, userContext: string = "", geminiFileUri: string | null = null, language: string = 'en', isMultiBandMode: boolean = false, isJsfxMode: boolean = false, installedJsfxPacks: string[] = [], recreateBase64: string | null = null, recreateFileUri: string | null = null, recreateMimeType: string | null = null, xpandPresets?: XpandPreset[]): Promise<RecommendationResponse> => {
+export const getAudioBeatRecommendations = async (
+  plugins: VSTPlugin[],
+  audioBase64: string | null,
+  audioUrl: string | null,
+  mimeType: string,
+  analogInstruments: Hardware[] = [],
+  analogHardware: Hardware[] = [],
+  drumKits: Hardware[] = [],
+  excludeAnalog: boolean = false,
+  dawType: string | null = null,
+  starredPlugins: string[] = [],
+  isGangstaVox: boolean = false,
+  userContext: string = "",
+  geminiFileUri: string | null = null,
+  language: string = 'en',
+  isMultiBandMode: boolean = false,
+  isJsfxMode: boolean = false,
+  installedJsfxPacks: string[] = [],
+  recreateBase64: string | null = null,
+  recreateFileUri: string | null = null,
+  recreateMimeType: string | null = null,
+  xpandPresets?: XpandPreset[],
+  uploadedStems?: any[],
+  stemsPhysicalMetrics?: Record<string, { integratedLufs: number; truePeak: number; crestFactor: number; duration?: number }>,
+  fullMidiConfig?: { isFullMidiMode?: boolean; requestedDuration?: string; requestedBpm?: string; requestedKey?: string }
+): Promise<RecommendationResponse> => {
   const ai = getAI();
   // Limit plugin list to 50 most relevant to avoid context/complexity limits
     const isStudioOne = dawType?.toLowerCase().includes('studio one');
@@ -4074,18 +4099,69 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
     !p.name.toLowerCase().includes('uadx')
   );
   const uadPluginListStr = uadPlugins.length > 0 
-    ? uadPlugins.map(p => `${p.vendor} - ${p.name} (${p.type})`).join('\n')
+    ? uadPlugins.slice(0, 40).map(p => `${p.vendor} - ${p.name} (${p.type})`).join('\n')
     : 'Universal Audio plugins defaults (e.g. 1176, LA-2A, Pultec EQP-1A, Neve 1073, Townsend Sphere, Ocean Way, etc.)';
   const hasApollo = analogHardware.some(h => h.name.toLowerCase().includes('apollo'));
   const apolloModel = analogHardware.find(h => h.name.toLowerCase().includes('apollo'))?.name || 'Apollo';
   const hasTownsend = analogHardware.some(h => h.name.toLowerCase().includes('townsend') || h.name.toLowerCase().includes('sphere'));
   const hasOceanWayMic = plugins?.some(p => p.name.toLowerCase().includes('ocean way mic')) || false;
-  const xpandInstruction = getXpandInstructions(xpandPresets);
+  const hasXpand = !isJsfxMode && (
+    plugins.some(p => p.name.toLowerCase().includes('xpand')) ||
+    (Array.isArray(xpandPresets) && xpandPresets.some(p => p.is_owned))
+  );
+  const xpandInstruction = hasXpand ? getXpandInstructions(xpandPresets) : '';
+  const hasPluginKeyword = (kw: string) => plugins.some(p => `${p.vendor} ${p.name}`.toLowerCase().includes(kw));
+  const pluginSpecsPrompt = [
+    hasPluginKeyword('gullfoss') ? GULLFOSS_SPEC_PROMPT : '',
+    hasPluginKeyword('ozone') ? OZONE_SPEC_PROMPT : '',
+    hasPluginKeyword('sonible') || hasPluginKeyword('smart:') || hasPluginKeyword('learn:') || hasPluginKeyword('pure:') ? SONIBLE_SPEC_PROMPT : '',
+    hasPluginKeyword('rc-20') || hasPluginKeyword('retro color') ? RC20_SPEC_PROMPT : '',
+    hasPluginKeyword('atr-102') || hasPluginKeyword('studer') ? ATR102_SPEC_PROMPT : '',
+  ].filter(Boolean).join('\n');
   
   const hasSourceAudio = !!(geminiFileUri || audioBase64 || audioUrl);
   const hasRecreateAudio = !!(recreateFileUri || recreateBase64);
-  const isTargetOnly = !hasSourceAudio && hasRecreateAudio;
-  const isDoubleAudio = hasSourceAudio && hasRecreateAudio;
+  const hasUploadedStems = !!(uploadedStems && uploadedStems.length > 0);
+  const isTargetOnly = !hasSourceAudio && hasRecreateAudio && !hasUploadedStems;
+  const isDoubleAudio = hasSourceAudio && hasRecreateAudio && !hasUploadedStems;
+
+  const stemsSummaryText = hasUploadedStems
+    ? uploadedStems!.map((s, idx) => {
+        const stemName = s.name || s.file?.name || `Stem ${idx + 1}`;
+        const stemRole = s.type === 'Other' && s.customType ? s.customType : (s.type || 'Stem');
+        const metrics = stemsPhysicalMetrics?.[stemName];
+        const durStr = metrics?.duration ? `${metrics.duration}s` : 'unknown length';
+        return `  ${idx + 1}. "${stemName}" — Role: ${stemRole} (Clip Duration: ${durStr}${metrics ? `, ${metrics.integratedLufs} LUFS, Peak ${metrics.truePeak} dBTP` : ''})`;
+      }).join('\n')
+    : '';
+
+  const multiStemCompletionDiktat = hasUploadedStems ? `
+      ==================================================
+      🚨🚨 MULTI-STEM SONG COMPLETION & FULL-SONG GRID DIRECTIVE 🚨🚨
+      The user has uploaded ${uploadedStems!.length} individual stem(s) (they do NOT have a complete beat — some instruments like Drums, 808/Bass, Chords, or Transitions may be completely MISSING):
+${stemsSummaryText}
+      ${hasSourceAudio ? `\n      OPTIONAL VIBE / REFERENCE TRACK ATTACHED: Match the sonic style, drum bounce, and polish of the attached Reference Track while writing every part to fit the user's uploaded stems!\n` : ''}
+      ${fullMidiConfig?.requestedDuration ? `- User Requested Song Duration Box: "${fullMidiConfig.requestedDuration}"` : ''}
+      ${fullMidiConfig?.requestedBpm ? `- User Entered BPM Box: "${fullMidiConfig.requestedBpm}"` : ''}
+      ${fullMidiConfig?.requestedKey ? `- User Entered Musical Key Box: "${fullMidiConfig.requestedKey}"` : ''}
+
+      MANDATORY INSTRUCTIONS FOR FINISHING THIS SONG:
+      1. LISTEN TO ALL UPLOADED STEMS & VERIFY TRUE BPM + KEY:
+         - Listen carefully to EVERY uploaded stem attached in the audio parts above (e.g., Melody stem + Vocal stem playing together).
+         - Verify whether the user's entered BPM ("${fullMidiConfig?.requestedBpm || 'auto'}") is truly accurate for the groove/transients/phrasing of the stems. If it matches, confirm it in 'bpm'. If the entered BPM is inaccurate or mistyped, output the TRUE verified BPM detected from the audio stems in 'bpm'.
+         - Verify or refine 'recommendedScale' and 'chordProgression' so every generated MIDI note locks harmonically with the uploaded melody and vocals without clashes.
+
+      2. BUILD ALL MISSING STEMS (NO DRUMS? BUILD THE FULL DRUM & RHYTHM SECTION):
+         - Examine which roles the user ALREADY uploaded (e.g., Vocal + Melody) vs what is MISSING (e.g., Kick, Snare/Clap, Hi-Hats, Open Hats, Percussion, Sub Bass / 808, Supporting Chords/Pads, Transition FX).
+         - Generate complete, intricate, non-repetitive MIDI patterns in 'drumPatterns' (intro, verse, hook, bridge, outro) AND in 'instruments' (especially Bass/808 tuned to harmonic changes + complementary Chords/Pads/Counter-Melodies that sit cleanly in open frequency pockets around the existing melody and vocals!).
+         - Also populate 'drumKitAdvice' and 'mixingAdvice' with explicit step-by-step guidance on how to arrange, level, sidechain, and finish the full track around the uploaded stems.
+
+      3. EXPAND BEYOND CLIP LENGTH TO A FULL SONG ON THE EXACT BAR GRID:
+         - CRITICAL: Uploaded stems may only be a SHORT clip or loop (e.g., 8–16 bars / 15–35 seconds). NEVER restrict the song arrangement to just the uploaded clip's short duration!
+         - Using the TRUE verified BPM and the target song duration ("${fullMidiConfig?.requestedDuration || 'standard full song ~2:30-3:15'}"), calculate the exact number of 4/4 bars: bars = (targetSeconds * verifiedBpm) / 240, and snap to the CLOSEST EVEN INTEGER bar count so the song ends flush on the DAW grid.
+         - Ensure 'detectedSectionLengths' uses clean EVEN bar numbers (multiples of 2/4, e.g., intro: 8, hook: 8, verse: 16, bridge: 8, outro: 8) and provide expressive, dynamic MIDI variations for EVERY section (intro, verse, hook, bridge, outro) in every instrument and drum track.
+      ==================================================
+  ` : '';
 
   const targetOnlyDiktat = `
       ==================================================
@@ -4179,13 +4255,10 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
     ${sphereMicStr}
     ${contextStr}
     ${isTargetOnly ? targetOnlyDiktat : (isDoubleAudio ? doubleAudioDiktat : "")}
+    ${multiStemCompletionDiktat}
     ${xpandInstruction}
     ${getLanguageInstruction(language)}
-    ${GULLFOSS_SPEC_PROMPT}
-    ${OZONE_SPEC_PROMPT}
-    ${SONIBLE_SPEC_PROMPT}
-    ${RC20_SPEC_PROMPT}
-    ${ATR102_SPEC_PROMPT}
+    ${pluginSpecsPrompt}
     ${GLOBAL_PARAMETER_STRICTNESS_PROMPT}
     ${THD_HEADSPACE_DIRECTIVE}
     ${isTargetOnly ? "The user's project/vocal track is provided as audio. Analyze this track to detect its BPM, Key, vocal pocket, and section arrangement, and generate full-song MIDI stems and sound design recipes to completely replace the original beat." : (audioUrl ? `The main audio file is available at this URL: ${audioUrl}. Please fetch and analyze it.` : "The main audio file is provided as inline data.")}
@@ -4237,16 +4310,13 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
     ${sphereMicStr}
     ${contextStr}
     ${isTargetOnly ? targetOnlyDiktat : (isDoubleAudio ? doubleAudioDiktat : "")}
+    ${multiStemCompletionDiktat}
     ${xpandInstruction}
     ${getLanguageInstruction(language)}
-    ${GULLFOSS_SPEC_PROMPT}
-    ${OZONE_SPEC_PROMPT}
-    ${SONIBLE_SPEC_PROMPT}
-    ${RC20_SPEC_PROMPT}
-    ${ATR102_SPEC_PROMPT}
+    ${pluginSpecsPrompt}
     ${GLOBAL_PARAMETER_STRICTNESS_PROMPT}
     ${THD_HEADSPACE_DIRECTIVE}
-    ${SUBLAB_SPEC_PROMPT}
+    ${isJsfxMode ? '' : SUBLAB_SPEC_PROMPT}
     ${SAMPLE_VAULT_DRUM_DIRECTIVE}
     ${isTargetOnly ? "The user's project/vocal track is provided as audio. Analyze this track to detect its BPM, Key, vocal pocket, and section arrangement, and generate full-song MIDI stems and sound design recipes to completely replace the original beat." : (audioUrl ? `The main audio file is available at this URL: ${audioUrl}. Please fetch and analyze it.` : "The main audio file is provided as inline data.")}
     ${isDoubleAudio ? "\nThere is a second audio file attached. This is the target 'Recreate For' track. Analyze both and adapt the first song's elements (such as chords, leads, sub-bass, 808s, arpeggios, and drums) to match the second track's BPM and Key perfectly." : ""}
@@ -4307,33 +4377,51 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
     },
     required: ["recipes"]
   };
-  prompt += `n\nCRITICAL: You MUST return a valid JSON object. Your JSON object MUST exactly adhere to the following JSON Schema structure (do NOT deviate):n${JSON.stringify(schemaObject, null, 2)}`;
+  prompt += `\n\nCRITICAL: You MUST return a valid JSON object. Your JSON object MUST exactly adhere to the following JSON Schema structure (do NOT deviate):\n${JSON.stringify(schemaObject)}`;
   const parts: any[] = [];
-  if (geminiFileUri) {
-    let uri = geminiFileUri;
+  const normalizeGeminiUri = (rawUri: string): string => {
+    let uri = rawUri;
     if (uri.includes('/files/')) {
-       const uriParts = uri.split('/files/');
-       uri = 'https://generativelanguage.googleapis.com/v1beta/files/' + uriParts[1];
+      const uriParts = uri.split('/files/');
+      uri = 'https://generativelanguage.googleapis.com/v1beta/files/' + uriParts[1];
     } else if (!uri.startsWith('https://')) {
-       uri = 'https://generativelanguage.googleapis.com/v1beta/' + (uri.startsWith('files/') ? uri : 'files/' + uri);
+      uri = 'https://generativelanguage.googleapis.com/v1beta/' + (uri.startsWith('files/') ? uri : 'files/' + uri);
     }
-    let finalMimeType = mimeType;
-    parts.push({ fileData: { fileUri: uri, mimeType: finalMimeType } });
+    return uri;
+  };
+
+  if (hasUploadedStems) {
+    parts.push({ text: `These are the ${uploadedStems!.length} individual audio STEMS uploaded by the user (note: instrumental layers like drums/bass may be missing and need to be created as full-song MIDI):` });
+    for (const stem of uploadedStems!) {
+      const stemTypeStr = stem.type === 'Other' && stem.customType ? stem.customType : (stem.type || 'Unknown');
+      const stemLabel = stem.name || stem.file?.name || 'Stem Audio';
+      const stemMimeType = stem.mimeType || 'audio/mpeg';
+      if (stem.uri && stem.uri.trim() !== '') {
+        parts.push({ text: `Stem Name: "${stemLabel}" (Role: ${stemTypeStr})` });
+        parts.push({ fileData: { fileUri: normalizeGeminiUri(stem.uri), mimeType: stemMimeType } });
+      } else if (stem.base64 && stem.base64.trim() !== '') {
+        parts.push({ text: `Stem Name: "${stemLabel}" (Role: ${stemTypeStr})` });
+        parts.push({ inlineData: { data: stem.base64, mimeType: stemMimeType } });
+      }
+    }
+    if (geminiFileUri && geminiFileUri.trim() !== '') {
+      parts.push({ text: "OPTIONAL REFERENCE / VIBE TRACK (Match this reference's drum bounce, sonic energy, and polish while fitting the uploaded stems above):" });
+      parts.push({ fileData: { fileUri: normalizeGeminiUri(geminiFileUri), mimeType } });
+    } else if (audioBase64 && audioBase64.trim() !== '') {
+      parts.push({ text: "OPTIONAL REFERENCE / VIBE TRACK (Match this reference's drum bounce, sonic energy, and polish while fitting the uploaded stems above):" });
+      parts.push({ inlineData: { data: audioBase64, mimeType } });
+    } else if (audioUrl) {
+      parts.push({ text: `OPTIONAL REFERENCE / VIBE TRACK URL/NAME: ${audioUrl}` });
+    }
+  } else if (geminiFileUri) {
+    parts.push({ fileData: { fileUri: normalizeGeminiUri(geminiFileUri), mimeType } });
   } else if (audioBase64) {
-    let finalMimeType = mimeType;
-    parts.push({ inlineData: { data: audioBase64, mimeType: finalMimeType } });
+    parts.push({ inlineData: { data: audioBase64, mimeType } });
   } else if (audioUrl) {
     console.log("Analyzing web link textually:", audioUrl);
   } else if (isTargetOnly) {
     if (recreateFileUri) {
-      let recUri = recreateFileUri;
-      if (recUri.includes('/files/')) {
-         const recUriParts = recUri.split('/files/');
-         recUri = 'https://generativelanguage.googleapis.com/v1beta/files/' + recUriParts[1];
-      } else if (!recUri.startsWith('https://')) {
-         recUri = 'https://generativelanguage.googleapis.com/v1beta/' + (recUri.startsWith('files/') ? recUri : 'files/' + recUri);
-      }
-      parts.push({ fileData: { fileUri: recUri, mimeType: recreateMimeType || 'audio/mpeg' } });
+      parts.push({ fileData: { fileUri: normalizeGeminiUri(recreateFileUri), mimeType: recreateMimeType || 'audio/mpeg' } });
     } else if (recreateBase64) {
       parts.push({ inlineData: { data: recreateBase64, mimeType: recreateMimeType || 'audio/mpeg' } });
     }
@@ -4344,14 +4432,7 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
   // Push second recreation file if double audio
   if (isDoubleAudio) {
     if (recreateFileUri) {
-      let recUri = recreateFileUri;
-      if (recUri.includes('/files/')) {
-         const recUriParts = recUri.split('/files/');
-         recUri = 'https://generativelanguage.googleapis.com/v1beta/files/' + recUriParts[1];
-      } else if (!recUri.startsWith('https://')) {
-         recUri = 'https://generativelanguage.googleapis.com/v1beta/' + (recUri.startsWith('files/') ? recUri : 'files/' + recUri);
-      }
-      parts.push({ fileData: { fileUri: recUri, mimeType: recreateMimeType || 'audio/mpeg' } });
+      parts.push({ fileData: { fileUri: normalizeGeminiUri(recreateFileUri), mimeType: recreateMimeType || 'audio/mpeg' } });
     } else if (recreateBase64) {
       parts.push({ inlineData: { data: recreateBase64, mimeType: recreateMimeType || 'audio/mpeg' } });
     }
@@ -4366,7 +4447,7 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
         parts: parts
       },
       config: {
-        ...(geminiFileUri || audioBase64 ? { customAction: 'audio_analysis_recipe' } : {}),
+        ...(geminiFileUri || audioBase64 || recreateFileUri || recreateBase64 || hasUploadedStems ? { customAction: 'audio_analysis_recipe' } : {}),
         responseMimeType: "application/json",
         safetySettings: [
           { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
@@ -4378,7 +4459,13 @@ export const getAudioBeatRecommendations = async (plugins: VSTPlugin[], audioBas
     });
   } catch (error) {
     console.error("Gemini API Error:", error);
-    throw new Error(`Gemini API Error: ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(parts)}`);
+    const safePartsSummary = parts.map((p: any) => {
+      if (p?.inlineData) return { inlineData: { mimeType: p.inlineData.mimeType, base64Chars: p.inlineData.data?.length || 0 } };
+      if (p?.fileData) return { fileData: p.fileData };
+      if (p?.text) return { textPreview: p.text.slice(0, 180) + (p.text.length > 180 ? `... (${p.text.length} chars)` : '') };
+      return p;
+    });
+    throw new Error(`Gemini API Error: ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(safePartsSummary)}`);
   }
   const jsonStr = response.text?.trim() || '{"recipes": []}';
   console.log("Gemini response text (Beat):", jsonStr);
@@ -5004,7 +5091,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
            chunkPrompt += `\n\nCRITICAL MULTI-PART REQUEST: You are analyzing part ${i+1} out of ${chunks.length}. For this phase, provide the comprehensive overall feedback, strengths, weaknesses, AND the exhaustive action plan steps ONLY for the following stems: ${stemNames}.`;
         }
         
-        chunkPrompt += `\n\nCRITICAL: You MUST return a valid JSON object EXCLUSIVELY formatted with this exact JSON Schema:\n${JSON.stringify(chunkSchema, null, 2)}`;
+        chunkPrompt += `\n\nCRITICAL: You MUST return a valid JSON object EXCLUSIVELY formatted with this exact JSON Schema:\n${JSON.stringify(chunkSchema)}`;
         
         const chunkParts = [...parts.slice(0, parts.length - 1), { text: chunkPrompt }];
         
@@ -5055,7 +5142,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
         schema.properties.actionPlan.description = `CRITICAL: You MUST generate EXACTLY ${uploadedStems.length} items in this array, one for each uploaded stem.`;
       }
     }
-    const finalPrompt = prompt + multiBandInstruction + `\n\nCRITICAL: You MUST return a valid JSON object EXCLUSIVELY formatted with this exact JSON Schema:\n${JSON.stringify(schema, null, 2)}`;
+    const finalPrompt = prompt + multiBandInstruction + `\n\nCRITICAL: You MUST return a valid JSON object EXCLUSIVELY formatted with this exact JSON Schema:\n${JSON.stringify(schema)}`;
     const finalParts = [...parts.slice(0, parts.length - 1), { text: finalPrompt }];
     
     let response;
@@ -5078,7 +5165,13 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
       });
     } catch (error) {
       console.error("Gemini API Error (Critique):", error);
-      throw new Error(`Gemini API Error (Critique): ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(parts)}`);
+      const safePartsSummary = finalParts.map((p: any) => {
+        if (p?.inlineData) return { inlineData: { mimeType: p.inlineData.mimeType, base64Chars: p.inlineData.data?.length || 0 } };
+        if (p?.fileData) return { fileData: p.fileData };
+        if (p?.text) return { textPreview: p.text.slice(0, 180) + (p.text.length > 180 ? `... (${p.text.length} chars)` : '') };
+        return p;
+      });
+      throw new Error(`Gemini API Error (Critique): ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(safePartsSummary)}`);
     }
     const jsonStr = response.text?.trim() || '{}';
     if (jsonStr === '{}' || jsonStr === '') {
@@ -5958,3 +6051,178 @@ For Lurssen Mastering Console, you MUST provide explicit settings for ALL availa
     throw new Error("Failed to generate album mastering guide. Please try again.");
   }
 };
+
+export interface PitchNetCompactStemPayload {
+  stemName: string;
+  role: string;
+  detectedKey: string;
+  chordProgression: string;
+  noteCount: number;
+  artifactsPrunedInBrowser: number;
+  vibe: {
+    brightnessLabel: string;
+    spectralCentroidHz: number;
+    syncopationScore: number;
+    harmonicDensity: number;
+    noteDensityPerBar: number;
+    estimatedSwingPct: number;
+  };
+  sampleNotes: {
+    bar: number;
+    beat: number;
+    pitch: string;
+    durBeats: number;
+    vel: number;
+  }[];
+}
+
+export const refinePitchNetExactRemake = async (params: {
+  plugins: VSTPlugin[];
+  analogInstruments?: Hardware[];
+  analogHardware?: Hardware[];
+  drumKits?: Hardware[];
+  excludeAnalog?: boolean;
+  dawType?: string | null;
+  starredPlugins?: string[];
+  isGangstaVox?: boolean;
+  language?: string;
+  isJsfxMode?: boolean;
+  installedJsfxPacks?: string[];
+  xpandPresets?: XpandPreset[];
+  userContext?: string;
+  referenceTrackName?: string;
+  isExactRemake?: boolean;
+  detectedBpm: number;
+  detectedKey: string;
+  chordProgression: string;
+  trackVibeSummary: string;
+  extractedStems: PitchNetCompactStemPayload[];
+  extractedDrums?: {
+    kick: number[];
+    snare: number[];
+    hiHat: number[];
+    openHat: number[];
+    perc: number[];
+  };
+  requestedDuration?: string;
+  requestedBpm?: string;
+  requestedKey?: string;
+}): Promise<RecommendationResponse> => {
+  const ai = getAI();
+  const isStudioOne = params.dawType?.toLowerCase().includes('studio one');
+  const filteredPlugins = (params.plugins || []).filter(p => {
+    if (!isStudioOne && (p.vendor?.toLowerCase().includes('presonus') || p.name?.toLowerCase().includes('presonus'))) {
+      return false;
+    }
+    return true;
+  });
+
+  const resolvedStarred = resolveStarredPlugins(params.starredPlugins || [], filteredPlugins);
+  const remainingPlugins = filteredPlugins.filter(
+    p => !(params.starredPlugins || []).some(s => s.toLowerCase() === p.name.toLowerCase())
+  );
+  const limitedPlugins = [
+    ...resolvedStarred,
+    ...remainingPlugins.slice(0, Math.max(18, 42 - resolvedStarred.length)),
+  ];
+  const pluginListStr = limitedPlugins.map(p => `${p.vendor} - ${p.name} (${p.type})`).join('\n');
+  const analogStr = !params.excludeAnalog
+    ? generateAnalogStr(params.analogInstruments || [], params.analogHardware || [], params.drumKits || [])
+    : '';
+  const starredStr = getStarredPluginsPrompt(params.starredPlugins || []);
+
+  const nonJsfxDiktat = (params.dawType === 'REAPER' || params.dawType === 'Reaper')
+    ? ''
+    : 'STRICT RULE: NEVER recommend REAPER/JSFX ("JS:" or "Rea*") plugins.';
+
+  let jsfxDiktat = '';
+  if (params.isJsfxMode) {
+    const simplifiedDB = getSimplifiedJSFXDatabase(params.installedJsfxPacks || [], params.starredPlugins || []);
+    jsfxDiktat = `JSFX MODE ENABLED: ONLY recommend plugins from this JSFX list with matching parameter names:\n${JSON.stringify(simplifiedDB)}`;
+  }
+
+  const compactAnalysis = JSON.stringify({
+    mode: params.isExactRemake ? 'EXACT_REMAKE_PITCHNET_REBUILD' : 'FULL_MIDI_STEM_COMPLETION',
+    targetBpm: params.requestedBpm || params.detectedBpm,
+    detectedAudioBpm: params.detectedBpm,
+    targetKey: params.requestedKey || params.detectedKey,
+    detectedKey: params.detectedKey,
+    chordProgression: params.chordProgression,
+    targetDuration: params.requestedDuration || 'full song (~2:45)',
+    trackVibeSummary: params.trackVibeSummary,
+    referenceTrackName: params.referenceTrackName || undefined,
+    extractedStems: params.extractedStems,
+    extractedDrums: params.extractedDrums || null,
+  });
+
+  const schemaObject = {
+    type: Type.OBJECT,
+    properties: {
+      recipes: {
+        type: Type.ARRAY,
+        items: getUnifiedRecipeSchema(Boolean(params.isGangstaVox)),
+        minItems: 1,
+      },
+    },
+    required: ['recipes'],
+  };
+
+  const prompt = `
+You are an elite music producer, arranger, and mix engineer.
+Because raw audio was ALREADY split into stems and transcribed locally in-browser using our PitchNet (SwiftF0 + Polyphonic Comb + GAME) DSP engine, NO raw audio blobs are attached — you receive clean extracted MIDI telemetry + sonic vibe descriptors below (ultra-low-token workflow).
+
+USER CONTEXT / "SOUND LIKE" INSTRUCTIONS:
+${params.userContext ? `"${params.userContext}"` : 'None specified — research and capture the primary stylistic vibe directly from the PitchNet audio telemetry.'}
+
+PITCHNET LOCAL EXTRACTION TELEMETRY (Pre-scrubbed in browser):
+${compactAnalysis}
+
+YOUR EXACT TASKS:
+1. RESEARCH INFLUENTIAL VIBE & AESTHETIC:
+   - Identify the most influential sonic aesthetics, era/producer style, drum pocket, and tonal textures implied by the PitchNet telemetry and user's context/reference ("sound like..." cues).
+2. REBUILD & STRIP REMAINING PITCH-TO-MIDI ARTIFACTS:
+   - PitchNet/Melodyne extractions occasionally retain subtle octave ghost notes, split rhythmic fragments, or dissonant overtone artifacts. Clean, tune, quantize, and rebuild those extracted melodies/chords/basslines into musical, humanized, expressive MIDI phrases in 'midiNotes' (intro, verse, hook, bridge, outro).
+   - Keep harmonic fidelity faithful to the source stems for Exact Remake while eliminating glitches and robotic quantization.
+3. COMPLETE ALL MISSING STEMS FOR A FULL SONG:
+   - Inspect which stems were extracted vs what is missing (e.g. if user uploaded only Melody + Vocals with no Drums/808, compose full cohesive Drum Patterns in 'drumPatterns' and Sub Bass / 808 + complementary chords/counter-melody in 'instruments' tuned strictly to ${params.requestedKey || params.detectedKey}).
+   - Ensure 'detectedSectionLengths' uses EVEN bar counts (e.g. intro: 8, hook: 8, verse: 16, bridge: 8, outro: 8) and set verified 'bpm'.
+4. VST SOUND DESIGN & MIX CRITIQUE-GRADE FX CHAINS:
+   - Assign VST instruments and detailed 'fxPlugins' chains (with exhaustive parameter 'deepDive' objects) for every instrument track, busses, and master bus using ONLY plugins from the user's Gear Rack below.
+
+${nonJsfxDiktat}
+${jsfxDiktat}
+USER GEAR RACK (Only recommend plugins from this list):
+${pluginListStr}
+${analogStr}
+${starredStr}
+${params.dawType ? `User DAW: ${params.dawType}.` : ''}
+${getLanguageInstruction(params.language || 'en')}
+
+CRITICAL: Return ONLY valid JSON strictly matching this schema:
+${JSON.stringify(schemaObject)}
+`.trim();
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-3.1-pro-preview',
+    contents: { parts: [{ text: prompt }] },
+    config: {
+      responseMimeType: 'application/json',
+      safetySettings: [
+        { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.OFF },
+      ],
+    },
+  });
+
+  const jsonStr = response.text?.trim() || '{"recipes": []}';
+  let result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
+  if (Array.isArray(result)) result = { recipes: result };
+  result = validateRecipeResponse(result);
+  if (params.isGangstaVox && result.recipes) {
+    result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
+  }
+  return result;
+};
+

@@ -1,8 +1,11 @@
 import * as ort from 'onnxruntime-web';
+import { isMobileOrLowMemoryDevice, requiresCloudOnnxOffload } from './mobileAudio';
 
 export const NEURAL_MODEL_URL =
   'https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/main/htdemucs_6s.onnx';
 export const NEURAL_CACHE_NAME = 'beatgangsta-htdemucs6s-v1';
+
+export type OnnxExecutionMode = 'auto' | 'device' | 'cloud';
 
 export interface StereoTrackData {
   left: Float32Array;
@@ -10,7 +13,7 @@ export interface StereoTrackData {
 }
 
 export interface NeuralSixStemResult {
-  backend: 'webgpu' | 'wasm';
+  backend: 'webgpu' | 'wasm' | 'cloud-onnx';
   stems: {
     drums: StereoTrackData;
     bass: StereoTrackData;
@@ -20,6 +23,10 @@ export interface NeuralSixStemResult {
     piano: StereoTrackData;
   };
 }
+
+const CLOUD_STEM_KEYS = ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano'] as const;
+const UPLOAD_CHUNK_SAMPLES = 1_500_000;   // ~6 MB per binary PCM16 POST
+const DOWNLOAD_CHUNK_SAMPLES = 3_000_000; // ~12 MB per binary PCM16 GET
 
 export async function isNeuralModelCached(): Promise<boolean> {
   try {
@@ -45,10 +52,219 @@ export async function hasWebGpuSupport(): Promise<boolean> {
 }
 
 /**
- * Runs Meta HTDemucs 6-Stem ONNX separation inside a dedicated background Web Worker.
- * Automatically downloads & caches weights in browser CacheStorage on first run.
+ * Offloads Meta HTDemucs 6-Stem ONNX execution to the native Cloud-Node
+ * onnxruntime-node backend (/api/stems/onnx-job/*), running the exact same
+ * htdemucs_6s.onnx neural model with 0 MB mobile model RAM and 0 272 MB download.
  */
-export function runNeuralSixStemSeparation(
+export function runCloudOnnxSixStemSeparation(
+  left44k: Float32Array,
+  right44k: Float32Array,
+  onProgress?: (pct: number, label: string) => void
+): { promise: Promise<NeuralSixStemResult>; terminate: () => void } {
+  const abortController = new AbortController();
+  let activeJobId: string | null = null;
+  let cancelled = false;
+
+  const terminate = () => {
+    cancelled = true;
+    abortController.abort();
+    if (activeJobId) {
+      const jobToDelete = activeJobId;
+      activeJobId = null;
+      fetch(`/api/stems/onnx-job/${encodeURIComponent(jobToDelete)}`, {
+        method: 'DELETE',
+        keepalive: true,
+      }).catch(() => {});
+    }
+  };
+
+  const promise = (async (): Promise<NeuralSixStemResult> => {
+    const totalSamples = left44k.length;
+    if (totalSamples === 0) {
+      throw new Error('Cannot separate an empty audio buffer.');
+    }
+
+    onProgress?.(6, 'Preparing studio stereo PCM stream for Cloud HTDemucs 6-Stem ONNX...');
+
+    // Compute normalization peak so Int16 quantization preserves full dynamic headroom
+    let maxAbs = 0;
+    for (let i = 0; i < totalSamples; i++) {
+      const al = Math.abs(left44k[i]);
+      const ar = Math.abs(right44k[i]);
+      if (al > maxAbs) maxAbs = al;
+      if (ar > maxAbs) maxAbs = ar;
+    }
+    const inputScale = Math.max(1.0, maxAbs);
+    const invScale = 32767 / inputScale;
+
+    // 1. Create job on server
+    const startRes = await fetch('/api/stems/onnx-job/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ totalSamples, inputScale }),
+      signal: abortController.signal,
+    });
+    if (!startRes.ok) {
+      const errJson = await startRes.json().catch(() => ({}));
+      throw new Error(errJson.error || `Failed to start Cloud ONNX job (HTTP ${startRes.status})`);
+    }
+    const startData = await startRes.json();
+    const jobId: string = startData.jobId;
+    activeJobId = jobId;
+
+    try {
+      // 2. Upload interleaved Int16 binary chunks (~6 MB each, safe under proxy body limits)
+      const totalChunks = Math.max(1, Math.ceil(totalSamples / UPLOAD_CHUNK_SAMPLES));
+      for (let chunkIdx = 0, offset = 0; offset < totalSamples; chunkIdx++, offset += UPLOAD_CHUNK_SAMPLES) {
+        if (cancelled) throw new Error('Stem separation cancelled.');
+        const count = Math.min(UPLOAD_CHUNK_SAMPLES, totalSamples - offset);
+        const buf = new ArrayBuffer(count * 4);
+        const view = new DataView(buf);
+
+        for (let i = 0; i < count; i++) {
+          const s = offset + i;
+          const l16 = Math.max(-32767, Math.min(32767, Math.round(left44k[s] * invScale)));
+          const r16 = Math.max(-32767, Math.min(32767, Math.round(right44k[s] * invScale)));
+          view.setInt16(i * 4, l16, true);
+          view.setInt16(i * 4 + 2, r16, true);
+        }
+
+        const uploadPct = 6 + Math.round(((chunkIdx + 1) / totalChunks) * 6);
+        onProgress?.(
+          uploadPct,
+          `Uploading mix to Cloud HTDemucs ONNX Node (${chunkIdx + 1}/${totalChunks})...`
+        );
+
+        const chunkRes = await fetch(
+          `/api/stems/onnx-job/${encodeURIComponent(jobId)}/chunk?offsetSample=${offset}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: buf,
+            signal: abortController.signal,
+          }
+        );
+        if (!chunkRes.ok) {
+          const errJson = await chunkRes.json().catch(() => ({}));
+          throw new Error(errJson.error || `Failed to upload audio chunk (HTTP ${chunkRes.status})`);
+        }
+      }
+
+      if (cancelled) throw new Error('Stem separation cancelled.');
+
+      // 3. Trigger native onnxruntime-node execution
+      const runRes = await fetch(`/api/stems/onnx-job/${encodeURIComponent(jobId)}/run`, {
+        method: 'POST',
+        signal: abortController.signal,
+      });
+      if (!runRes.ok) {
+        const errJson = await runRes.json().catch(() => ({}));
+        throw new Error(errJson.error || `Failed to start Cloud ONNX inference (HTTP ${runRes.status})`);
+      }
+
+      // 4. Poll job status until inference finishes
+      while (true) {
+        if (cancelled) throw new Error('Stem separation cancelled.');
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 750);
+          abortController.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+        if (cancelled) throw new Error('Stem separation cancelled.');
+
+        const statusRes = await fetch(`/api/stems/onnx-job/${encodeURIComponent(jobId)}/status`, {
+          cache: 'no-store',
+          signal: abortController.signal,
+        });
+        if (!statusRes.ok) {
+          const errJson = await statusRes.json().catch(() => ({}));
+          throw new Error(errJson.error || `Cloud ONNX job status error (HTTP ${statusRes.status})`);
+        }
+        const statusData = await statusRes.json();
+        onProgress?.(
+          typeof statusData.pct === 'number' ? statusData.pct : 30,
+          statusData.label || 'Running Real HTDemucs 6-Stem ONNX on Cloud Node...'
+        );
+
+        if (statusData.status === 'done') {
+          break;
+        }
+        if (statusData.status === 'error') {
+          throw new Error(statusData.error || 'Cloud ONNX inference failed.');
+        }
+        if (statusData.status === 'cancelled') {
+          throw new Error('Cloud ONNX job was cancelled.');
+        }
+      }
+
+      // 5. Fetch each separated stem in compact binary Int16 chunks
+      const stems = {} as NeuralSixStemResult['stems'];
+      for (let sIdx = 0; sIdx < CLOUD_STEM_KEYS.length; sIdx++) {
+        const key = CLOUD_STEM_KEYS[sIdx];
+        const left = new Float32Array(totalSamples);
+        const right = new Float32Array(totalSamples);
+
+        let received = 0;
+        while (received < totalSamples) {
+          if (cancelled) throw new Error('Stem download cancelled.');
+          const fetchCount = Math.min(DOWNLOAD_CHUNK_SAMPLES, totalSamples - received);
+          const stemRes = await fetch(
+            `/api/stems/onnx-job/${encodeURIComponent(jobId)}/stem/${key}?startSample=${received}&sampleCount=${fetchCount}`,
+            {
+              cache: 'no-store',
+              signal: abortController.signal,
+            }
+          );
+          if (!stemRes.ok) {
+            const errJson = await stemRes.json().catch(() => ({}));
+            throw new Error(errJson.error || `Failed to download ${key} ONNX stem (HTTP ${stemRes.status})`);
+          }
+
+          const scaleHeader = Number(stemRes.headers.get('X-Stem-Scale') || '1');
+          const unpackFactor = (Number.isFinite(scaleHeader) && scaleHeader > 0 ? scaleHeader : 1) / 32767;
+          const rawBuf = await stemRes.arrayBuffer();
+          const view = new DataView(rawBuf);
+          const samplePairs = Math.min(fetchCount, Math.floor(rawBuf.byteLength / 4));
+
+          for (let i = 0; i < samplePairs; i++) {
+            left[received + i] = view.getInt16(i * 4, true) * unpackFactor;
+            right[received + i] = view.getInt16(i * 4 + 2, true) * unpackFactor;
+          }
+
+          received += samplePairs;
+          if (samplePairs === 0) break;
+        }
+
+        stems[key] = { left, right };
+        const dlPct = 80 + Math.round(((sIdx + 1) / CLOUD_STEM_KEYS.length) * 4);
+        onProgress?.(dlPct, `Downloaded Real ONNX Stem (${sIdx + 1}/6: ${key})...`);
+      }
+
+      return {
+        backend: 'cloud-onnx',
+        stems,
+      };
+    } finally {
+      if (activeJobId) {
+        const jobToDelete = activeJobId;
+        activeJobId = null;
+        fetch(`/api/stems/onnx-job/${encodeURIComponent(jobToDelete)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      }
+    }
+  })();
+
+  return { promise, terminate };
+}
+
+function runOnDeviceWorkerSeparation(
   left44k: Float32Array,
   right44k: Float32Array,
   onProgress?: (pct: number, label: string) => void
@@ -125,14 +341,81 @@ export function runNeuralSixStemSeparation(
       }
     };
 
+    worker.onmessageerror = () => {
+      if (!settled) {
+        settled = true;
+        terminate();
+        reject(new Error('Web Worker ran out of mobile memory transferring stem buffers'));
+      }
+    };
+
     // Clone channel buffers cleanly before transferring ownership to worker
     const lCopy = new Float32Array(left44k);
     const rCopy = new Float32Array(right44k);
     worker.postMessage(
-      { type: 'separate', left: lCopy.buffer, right: rCopy.buffer },
+      {
+        type: 'separate',
+        left: lCopy.buffer,
+        right: rCopy.buffer,
+        isLowMemory: isMobileOrLowMemoryDevice(),
+      },
       [lCopy.buffer, rCopy.buffer]
     );
   });
+
+  return { promise, terminate };
+}
+
+/**
+ * Runs Meta HTDemucs 6-Stem ONNX separation via a dual-path strategy:
+ * - 'cloud' (or 'auto' on iOS/mobile/low-RAM devices): offloads exact htdemucs_6s.onnx
+ *   inference to native onnxruntime-node on the Express backend (0 phone RAM, 0 WebKit Jetsam).
+ * - 'device' (or 'auto' on desktop / high-RAM): runs memory-hardened WebGPU/WASM worker,
+ *   and if 'auto' fails on-device, automatically fails over to Cloud ONNX before rejecting.
+ */
+export function runNeuralSixStemSeparation(
+  left44k: Float32Array,
+  right44k: Float32Array,
+  onProgress?: (pct: number, label: string) => void,
+  mode: OnnxExecutionMode = 'auto'
+): { promise: Promise<NeuralSixStemResult>; terminate: () => void } {
+  const preferCloud =
+    mode === 'cloud' ||
+    (mode === 'auto' && (requiresCloudOnnxOffload() || typeof Worker === 'undefined'));
+
+  let activeTerminate: () => void = () => {};
+  let terminatedByUser = false;
+
+  const terminate = () => {
+    terminatedByUser = true;
+    activeTerminate();
+  };
+
+  if (preferCloud) {
+    const cloudJob = runCloudOnnxSixStemSeparation(left44k, right44k, onProgress);
+    activeTerminate = cloudJob.terminate;
+    return { promise: cloudJob.promise, terminate };
+  }
+
+  const promise = (async (): Promise<NeuralSixStemResult> => {
+    const deviceJob = runOnDeviceWorkerSeparation(left44k, right44k, onProgress);
+    activeTerminate = deviceJob.terminate;
+    try {
+      return await deviceJob.promise;
+    } catch (deviceErr: any) {
+      if (terminatedByUser || mode === 'device') {
+        throw deviceErr;
+      }
+      console.warn(
+        '[BEAT-GANGSTA NEURAL STEM] On-device ONNX worker failed; failing over cleanly to Cloud HTDemucs ONNX Node:',
+        deviceErr?.message || deviceErr
+      );
+      onProgress?.(8, 'On-device RAM tight — switching cleanly to Cloud HTDemucs 6-Stem ONNX...');
+      const cloudFallback = runCloudOnnxSixStemSeparation(left44k, right44k, onProgress);
+      activeTerminate = cloudFallback.terminate;
+      return await cloudFallback.promise;
+    }
+  })();
 
   return { promise, terminate };
 }

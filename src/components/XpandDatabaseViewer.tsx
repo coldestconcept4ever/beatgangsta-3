@@ -61,24 +61,25 @@ export const XpandDatabaseViewer = ({
   }, [fxSearch, selectedFxCategory]);
 
   return (
-    <div className={`min-h-screen w-full p-4 md:p-8 ${theme === 'coldest' ? 'bg-slate-50 text-slate-900' : theme === 'chef-mode' ? 'bg-[#1a1a1a] text-[#e0e0e0]' : 'bg-black text-white'}`}>
-      <div className="max-w-7xl mx-auto flex flex-col gap-6 min-h-screen">
+    <div className={`min-h-[100dvh] w-full p-3 sm:p-4 md:p-8 ${theme === 'coldest' ? 'bg-slate-50 text-slate-900' : theme === 'chef-mode' ? 'bg-[#1a1a1a] text-[#e0e0e0]' : 'bg-black text-white'}`}>
+      <div className="max-w-7xl mx-auto flex flex-col gap-4 sm:gap-6 min-h-screen">
         
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 shrink-0 border-b pb-4" style={{ borderColor: theme === 'coldest' ? '#e2e8f0' : 'rgba(255,255,255,0.1)' }}>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <button 
               onClick={onBack}
-              className={`p-2 rounded-full transition-colors ${theme === 'coldest' ? 'hover:bg-slate-200' : 'hover:bg-white/10'}`}
+              aria-label="Back"
+              className={`min-w-[44px] min-h-[44px] p-2 rounded-full transition-colors flex items-center justify-center shrink-0 ${theme === 'coldest' ? 'hover:bg-slate-200' : 'hover:bg-white/10'}`}
             >
               <ArrowLeft size={24} />
             </button>
-            <div>
-              <h1 className="text-2xl font-black flex items-center gap-2">
-                <Database className={theme === 'coldest' ? 'text-blue-500' : 'text-blue-400'} size={24} />
-                Xpand!2 Master Reference
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-black flex items-center gap-2 truncate">
+                <Database className={`shrink-0 ${theme === 'coldest' ? 'text-blue-500' : 'text-blue-400'}`} size={22} />
+                <span className="truncate">Xpand!2 Master Reference</span>
               </h1>
-              <p className="text-sm opacity-60">Complete inventory of presets and FX parameters</p>
+              <p className="text-xs sm:text-sm opacity-60 truncate">Complete inventory of presets and FX parameters</p>
             </div>
           </div>
 
@@ -112,7 +113,7 @@ export const XpandDatabaseViewer = ({
           <div className="flex flex-col gap-6 flex-1">
             
             {/* Header and Controls */}
-            <div className={`p-6 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${theme === 'coldest' ? 'bg-sky-500/5 border-sky-100' : 'bg-white/5 border-white/10'}`}>
+            <div className={`p-4 sm:p-6 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 ${theme === 'coldest' ? 'bg-sky-500/5 border-sky-100' : 'bg-white/5 border-white/10'}`}>
               <div>
                 <h3 className="text-md font-black uppercase tracking-widest flex items-center gap-2">
                   <Database className={`w-5 h-5 ${theme === 'coldest' ? 'text-sky-500' : 'text-blue-400'}`} /> Database Operations
@@ -122,7 +123,7 @@ export const XpandDatabaseViewer = ({
                 </p>
               </div>
               {setXpandPresets && (
-                <div className="flex gap-3 shrink-0">
+                <div className="flex flex-wrap gap-2 sm:gap-3 shrink-0">
                   <button
                     onClick={() => {
                       const filteredIds = filteredPresets.map(p => `${p.category}-${p.preset_name}`);
@@ -134,13 +135,13 @@ export const XpandDatabaseViewer = ({
                         return p;
                       }));
                     }}
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest border transition-all hover:scale-105 active:scale-95 ${theme === 'coldest' ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white/5 border-white/10 hover:bg-white/10 text-white'}`}
+                    className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-black uppercase tracking-widest border transition-all hover:scale-105 active:scale-95 ${theme === 'coldest' ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white/5 border-white/10 hover:bg-white/10 text-white'}`}
                   >
                     Toggle Page All
                   </button>
                   <button
                     onClick={() => setShowBulkImport(!showBulkImport)}
-                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-1.5 ${theme === 'coldest' ? 'bg-sky-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
+                    className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95 flex items-center gap-1.5 ${theme === 'coldest' ? 'bg-sky-500 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
                   >
                     <Upload size={14} /> Bulk Add / Paste
                   </button>
@@ -381,7 +382,7 @@ export const XpandDatabaseViewer = ({
               </div>
 
               {/* FX Processor List */}
-              <div className={`flex-1 overflow-y-auto max-h-[500px] md:max-h-[600px] border rounded-xl overflow-hidden ${theme === 'coldest' ? 'border-slate-200 bg-white' : 'border-white/10 bg-zinc-900'}`}>
+              <div className={`flex-1 overflow-y-auto max-h-[36dvh] md:max-h-[600px] border rounded-xl overflow-hidden ${theme === 'coldest' ? 'border-slate-200 bg-white' : 'border-white/10 bg-zinc-900'}`}>
                 {filteredFx.map(fx => (
                   <button
                     key={fx.name}
@@ -392,7 +393,7 @@ export const XpandDatabaseViewer = ({
                   >
                     <div className="flex justify-between items-start gap-2">
                       <div className="font-bold text-sm truncate capitalize">{fx.name}</div>
-                      <div className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-widest ${
+                      <div className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase tracking-widest shrink-0 ${
                         fx.category === 'Reverbs' ? 'bg-indigo-500/10 text-indigo-400' :
                         fx.category === 'Delays' ? 'bg-sky-500/10 text-sky-400' :
                         'bg-fuchsia-500/10 text-fuchsia-400'
@@ -414,7 +415,7 @@ export const XpandDatabaseViewer = ({
             {/* Main Content Detail Area */}
             <div className="w-full md:w-2/3">
               {selectedFx ? (
-                <div className={`h-full flex flex-col gap-6 rounded-2xl border p-6 ${theme === 'coldest' ? 'bg-white border-slate-200' : 'bg-zinc-900 border-white/10'}`}>
+                <div className={`h-full flex flex-col gap-5 sm:gap-6 rounded-2xl border p-4 sm:p-6 ${theme === 'coldest' ? 'bg-white border-slate-200' : 'bg-zinc-900 border-white/10'}`}>
                   
                   <div className="flex items-start justify-between gap-4">
                     <div>

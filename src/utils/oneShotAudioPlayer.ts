@@ -1,18 +1,16 @@
 import { SampleVaultItem } from '../types';
+import { getSharedAudioContext, unlockAudioContext } from './mobileAudio';
 
-let sharedAudioCtx: AudioContext | null = null;
 let currentHtmlAudio: HTMLAudioElement | null = null;
 let activeSources: (AudioBufferSourceNode | OscillatorNode)[] = [];
 let playbackTimer: number | null = null;
 
 export const initSharedAudioContext = (): AudioContext => {
-  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-    sharedAudioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+  try {
+    return unlockAudioContext();
+  } catch {
+    return getSharedAudioContext();
   }
-  if (sharedAudioCtx.state === 'suspended') {
-    sharedAudioCtx.resume();
-  }
-  return sharedAudioCtx;
 };
 
 export const stopAllVaultAudio = () => {

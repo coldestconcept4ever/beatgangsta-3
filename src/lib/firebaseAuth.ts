@@ -156,6 +156,68 @@ export const launchGoogleOAuthPopup = async (): Promise<{ user: any; accessToken
   });
 };
 
+const isDevOrPreviewHost = () => {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname.toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '0.0.0.0' ||
+    h.endsWith('.run.app') ||
+    h.endsWith('.googleusercontent.com') ||
+    h.includes('webcontainer') ||
+    h.includes('127.0.0.1')
+  );
+};
+
+export const syncFirebaseSessionWithServer = async (
+  accessToken?: string | null,
+  idToken?: string | null
+): Promise<{ success: boolean; user?: any }> => {
+  const res = await fetch('/api/auth/google/client-session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ accessToken: accessToken || null, idToken: idToken || null }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to sync Google session with server');
+  }
+  return data;
+};
+
+export const signInWithFirebasePopupOnly = async (): Promise<{
+  user: FirebaseUser;
+  accessToken: string | null;
+  idToken: string;
+}> => {
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken || null;
+    const idToken = await result.user.getIdToken();
+
+    if (accessToken) {
+      cachedAccessToken = accessToken;
+      try {
+        const expiresAt = Date.now() + 55 * 60 * 1000;
+        localStorage.setItem(TOKEN_KEY, accessToken);
+        localStorage.setItem(TOKEN_EXP_KEY, expiresAt.toString());
+        if (result.user.email) {
+          localStorage.setItem(USER_EMAIL_KEY, result.user.email.toLowerCase().trim());
+        }
+      } catch (e) {
+        console.warn('Failed to persist token to localStorage', e);
+      }
+    }
+
+    return { user: result.user, accessToken, idToken };
+  } finally {
+    isSigningIn = false;
+  }
+};
+
 export const googleSignIn = async (): Promise<{ user: any; accessToken: string } | null> => {
   try {
     isSigningIn = true;
@@ -180,6 +242,7 @@ export const googleSignIn = async (): Promise<{ user: any; accessToken: string }
     try {
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
+      const idToken = await result.user.getIdToken().catch(() => null);
       if (credential?.accessToken) {
         cachedAccessToken = credential.accessToken;
         try {
@@ -192,14 +255,23 @@ export const googleSignIn = async (): Promise<{ user: any; accessToken: string }
         } catch (e) {
           console.warn('Failed to persist token to localStorage', e);
         }
+        // Keep backend session synchronized as well
+        syncFirebaseSessionWithServer(cachedAccessToken, idToken).catch(() => {});
         return { user: result.user, accessToken: cachedAccessToken };
       }
     } catch (firebaseErr: any) {
-      console.warn('[AUTH] Firebase signInWithPopup failed (falling back to server OAuth popup):', firebaseErr?.code || firebaseErr?.message);
-      // Fallback to server OAuth popup which never suffers from auth/unauthorized-domain!
+      console.warn('[AUTH] Firebase signInWithPopup failed:', firebaseErr?.code || firebaseErr?.message);
+      if (isDevOrPreviewHost()) {
+        // On AI Studio preview/local hosts, do not fall back to the server redirect OAuth flow
+        throw new Error(firebaseErr?.message || 'Google Sign-In popup failed. Please allow popups and try again.');
+      }
+      // On production host, fall back to server OAuth popup if Firebase domain isn't authorized
       return await launchGoogleOAuthPopup();
     }
 
+    if (isDevOrPreviewHost()) {
+      throw new Error('Google Sign-In did not return an access token. Please try again.');
+    }
     return await launchGoogleOAuthPopup();
   } catch (error: any) {
     console.error('Sign in error:', error);
