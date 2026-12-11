@@ -131,61 +131,32 @@ export async function repairStemArtifacts(
       continue;
     }
 
-    const noiseThreshold = Math.max(1e-4, channelPeak * floorRatio);
     let prevIn = 0;
     let prevOut = 0;
-    let lpState = 0;
-    let env = 0;
-    let fastEnv = 0;
-    let slowEnv = 0;
-    let currentGain = 1;
 
     // Micro fade-in/out edge guard (3ms) to prevent click pops at stem clip edges
     const edgeSamples = Math.min(Math.floor(sampleRate * 0.003), Math.floor(length / 4));
 
     for (let i = 0; i < length; i++) {
       const x = src[i];
-      // 1. Phase-clean HPF / DC Blocker
-      const hp = x - prevIn + hpR * prevOut;
+      // Gentle DC blocker HPF (5Hz)
+      const hp = x - prevIn + 0.995 * prevOut;
       prevIn = x;
       prevOut = hp;
 
-      // 2. Splitter metallic shimmer smoothing on melodic/bass stems
-      lpState = lpAlpha * lpState + (1 - lpAlpha) * hp;
-      const deShimmmered = shimmerDampAmt > 0 ? hp * (1 - shimmerDampAmt) + lpState * shimmerDampAmt : hp;
+      let outVal = hp;
 
-      // 3. Bleed tail suppression via smooth RMS-style quadratic gate
-      const absVal = Math.abs(deShimmmered);
-      env = absVal > env ? envAtk * env + (1 - envAtk) * absVal : envRel * env + (1 - envRel) * absVal;
-
-      let targetGain = 1.0;
-      if (env < noiseThreshold) {
-        const ratio = env / noiseThreshold;
-        targetGain = ratio * ratio;
-      }
-
-      // 4. Crisp drum attack restoration
-      if (transientAmt > 0) {
-        fastEnv = fastAtk * fastEnv + (1 - fastAtk) * absVal;
-        slowEnv = slowAtk * slowEnv + (1 - slowAtk) * absVal;
-        const punchDiff = Math.max(0, fastEnv - slowEnv);
-        targetGain *= 1 + Math.min(0.45, punchDiff * transientAmt * 4.5);
-      }
-
-      currentGain = gainSmooth * currentGain + (1 - gainSmooth) * targetGain;
-      let outVal = deShimmmered * currentGain;
-
-      // 5. Edge click fade guard
+      // Edge click fade guard
       if (edgeSamples > 0) {
         if (i < edgeSamples) outVal *= i / edgeSamples;
         else if (i >= length - edgeSamples) outVal *= (length - 1 - i) / edgeSamples;
       }
 
-      // 6. Transparent soft ceiling limiter above -1.0 dBFS
-      if (outVal > 0.89) {
-        outVal = 0.89 + 0.1 * Math.tanh((outVal - 0.89) / 0.1);
-      } else if (outVal < -0.89) {
-        outVal = -0.89 + 0.1 * Math.tanh((outVal + 0.89) / 0.1);
+      // Transparent soft peak limiter above 0.95 dBFS
+      if (outVal > 0.95) {
+        outVal = 0.95 + 0.05 * Math.tanh((outVal - 0.95) / 0.05);
+      } else if (outVal < -0.95) {
+        outVal = -0.95 + 0.05 * Math.tanh((outVal + 0.95) / 0.05);
       }
 
       dst[i] = outVal;
