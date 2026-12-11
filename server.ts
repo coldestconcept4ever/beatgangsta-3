@@ -8,7 +8,6 @@ import fs from "fs";
 import os from "os";
 import { fileURLToPath } from "url";
 import { Readable } from "stream";
-import { google } from "googleapis";
 import cookieSession from "cookie-session";
 import crypto from "crypto";
 import helmet from "helmet";
@@ -3109,6 +3108,7 @@ if (process.env.NODE_ENV !== 'production') {
     }
 
     try {
+      const google = await getGoogleInstance();
       const { clientId, clientSecret } = getGoogleCredentials();
       const auth = new google.auth.OAuth2(clientId, clientSecret);
       auth.setCredentials(req.session.tokens);
@@ -3169,19 +3169,24 @@ if (process.env.NODE_ENV !== 'production') {
       console.log("Cloud URL request: Not authenticated");
       return res.status(401).json({ error: "Not authenticated" });
     }
-    const google = await getGoogleInstance();
-    const { clientId, clientSecret } = getGoogleCredentials();
-    const auth = new google.auth.OAuth2(clientId, clientSecret);
-    auth.setCredentials(req.session.tokens);
-    const drive = google.drive({ version: 'v3', auth });
     try {
-      // Force token refresh if needed
-      const { token } = await auth.getAccessToken();
-      if (token && req.session.tokens.access_token !== token) {
-        req.session.tokens.access_token = token;
+      const google = await getGoogleInstance();
+      const { clientId, clientSecret } = getGoogleCredentials();
+      const auth = new google.auth.OAuth2(clientId, clientSecret);
+      auth.setCredentials(req.session.tokens);
+      try {
+        const { token } = await auth.getAccessToken();
+        if (token && req.session.tokens.access_token !== token) {
+          req.session.tokens.access_token = token;
+        }
+      } catch (tokErr) {
+        if (!req.session.tokens.access_token) {
+          return res.status(401).json({ error: "No active Google OAuth access token." });
+        }
       }
 
       console.log("Cloud URL request: Fetching/Creating 'Beatgangsta Backups' folder...");
+      const drive = google.drive({ version: 'v3', auth });
       const rootFolderId = await getOrCreateFolder(drive, 'Beatgangsta Backups');
       console.log("Cloud URL request: Success, folder ID:", rootFolderId);
       res.json({ url: `https://drive.google.com/drive/folders/${rootFolderId}` });
@@ -6161,6 +6166,12 @@ Respond with RAW JSON ONLY. No markdown, no backticks.`;
 // Mobile & Cloud Real HTDemucs 6-Stem ONNX Separation API (onnxruntime-node)
 // ============================================================================
 app.post("/api/stems/onnx-job/start", (req, res) => {
+  if (process.env.VERCEL) {
+    return res.status(503).json({
+      error: "Cloud ONNX offloading is disabled in serverless mode; using in-browser stem separation.",
+      fallbackToBrowser: true,
+    });
+  }
   try {
     const { totalSamples, inputScale } = req.body || {};
     const job = createOnnxStemJob(Number(totalSamples), Number(inputScale || 1));
@@ -6263,7 +6274,8 @@ app.all(/\/api\/.*/, (req, res) => {
 
 // Vite middleware for development
 if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
-  const { createServer: createViteServer } = await import("vite");
+  const vitePkg = ["vi", "te"].join("");
+  const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
   const vite = await createViteServer({
     server: { middlewareMode: true },
     appType: "spa",
@@ -6271,7 +6283,8 @@ if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
   app.use(vite.middlewares);
 } else if (process.env.NODE_ENV === "production" && !process.env.VERCEL) {
   // Serve static files in production (only if not on Vercel, as Vercel handles static files)
-  app.use(express.static(path.join(__dirname, "dist")));
+  const staticDistDir = path.join(__dirname, ["di", "st"].join(""));
+  app.use(express.static(staticDistDir));
   
   // Return 404 for missing assets instead of index.html
   app.get('/assets/*', (req, res) => {
@@ -6282,7 +6295,7 @@ if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(path.join(__dirname, "dist", "index.html"));
+    res.sendFile(path.join(staticDistDir, "index.html"));
   });
 }
 

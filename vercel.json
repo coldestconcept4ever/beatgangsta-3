@@ -11,7 +11,10 @@
     },
     {
       "src": "server.ts",
-      "use": "@vercel/node"
+      "use": "@vercel/node",
+      "config": {
+        "excludeFiles": "{node_modules/onnxruntime-node/**,node_modules/onnxruntime-web/**,node_modules/googleapis/**,node_modules/vite/**,node_modules/@esbuild/**,node_modules/esbuild/**,node_modules/typescript/**,node_modules/pdfjs-dist/**,node_modules/pdf-parse/**,dist/**,public/**}"
+      }
     },
     {
       "src": "package.json",

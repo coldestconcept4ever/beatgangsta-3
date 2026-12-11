@@ -1,0 +1,9 @@
+{
+  "serviceName": "beatgangsta-onnx-stem-worker",
+  "env": {
+    "NODE_ENV": "production"
+  },
+  "build": {
+    "builder": "dockerfile"
+  }
+}

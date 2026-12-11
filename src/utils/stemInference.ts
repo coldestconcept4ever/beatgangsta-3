@@ -65,13 +65,17 @@ export function runCloudOnnxSixStemSeparation(
   let activeJobId: string | null = null;
   let cancelled = false;
 
+  const CLOUD_ONNX_WORKER_URL =
+    (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_CLOUD_ONNX_WORKER_URL) || '';
+  const apiBase = CLOUD_ONNX_WORKER_URL ? CLOUD_ONNX_WORKER_URL.replace(/\/$/, '') : '';
+
   const terminate = () => {
     cancelled = true;
     abortController.abort();
     if (activeJobId) {
       const jobToDelete = activeJobId;
       activeJobId = null;
-      fetch(`/api/stems/onnx-job/${encodeURIComponent(jobToDelete)}`, {
+      fetch(`${apiBase}/api/stems/onnx-job/${encodeURIComponent(jobToDelete)}`, {
         method: 'DELETE',
         keepalive: true,
       }).catch(() => {});
@@ -98,7 +102,7 @@ export function runCloudOnnxSixStemSeparation(
     const invScale = 32767 / inputScale;
 
     // 1. Create job on server
-    const startRes = await fetch('/api/stems/onnx-job/start', {
+    const startRes = await fetch(`${apiBase}/api/stems/onnx-job/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ totalSamples, inputScale }),
@@ -136,7 +140,7 @@ export function runCloudOnnxSixStemSeparation(
         );
 
         const chunkRes = await fetch(
-          `/api/stems/onnx-job/${encodeURIComponent(jobId)}/chunk?offsetSample=${offset}`,
+          `${apiBase}/api/stems/onnx-job/${encodeURIComponent(jobId)}/chunk?offsetSample=${offset}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
@@ -153,7 +157,7 @@ export function runCloudOnnxSixStemSeparation(
       if (cancelled) throw new Error('Stem separation cancelled.');
 
       // 3. Trigger native onnxruntime-node execution
-      const runRes = await fetch(`/api/stems/onnx-job/${encodeURIComponent(jobId)}/run`, {
+      const runRes = await fetch(`${apiBase}/api/stems/onnx-job/${encodeURIComponent(jobId)}/run`, {
         method: 'POST',
         signal: abortController.signal,
       });
@@ -392,9 +396,25 @@ export function runNeuralSixStemSeparation(
   };
 
   if (preferCloud) {
-    const cloudJob = runCloudOnnxSixStemSeparation(left44k, right44k, onProgress);
-    activeTerminate = cloudJob.terminate;
-    return { promise: cloudJob.promise, terminate };
+    const promise = (async (): Promise<NeuralSixStemResult> => {
+      const cloudJob = runCloudOnnxSixStemSeparation(left44k, right44k, onProgress);
+      activeTerminate = cloudJob.terminate;
+      try {
+        return await cloudJob.promise;
+      } catch (cloudErr: any) {
+        if (terminatedByUser || mode === 'cloud' || typeof Worker === 'undefined') {
+          throw cloudErr;
+        }
+        console.warn(
+          '[BEAT-GANGSTA NEURAL STEM] Cloud ONNX unavailable; falling back to browser ONNX worker:',
+          cloudErr?.message || cloudErr
+        );
+        const deviceFallback = runOnDeviceWorkerSeparation(left44k, right44k, onProgress);
+        activeTerminate = deviceFallback.terminate;
+        return await deviceFallback.promise;
+      }
+    })();
+    return { promise, terminate };
   }
 
   const promise = (async (): Promise<NeuralSixStemResult> => {

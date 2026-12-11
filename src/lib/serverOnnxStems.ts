@@ -1,7 +1,21 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import * as ort from 'onnxruntime-node';
+
+let ortModulePromise: Promise<any> | null = null;
+
+async function loadOnnxRuntimeNode(): Promise<any> {
+  if (process.env.VERCEL) {
+    throw new Error(
+      'Cloud ONNX stem separation is disabled on Vercel serverless functions (250 MB limit). Falling back to browser stem separation.'
+    );
+  }
+  if (!ortModulePromise) {
+    const pkgName = ['onnxruntime', 'node'].join('-');
+    ortModulePromise = import(/* @vite-ignore */ pkgName);
+  }
+  return ortModulePromise;
+}
 
 export const ONNX_MODEL_URL =
   'https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/main/htdemucs_6s.onnx';
@@ -44,8 +58,8 @@ export interface OnnxStemJob {
 }
 
 const jobs = new Map<string, OnnxStemJob>();
-let cachedSession: ort.InferenceSession | null = null;
-let sessionInitPromise: Promise<ort.InferenceSession> | null = null;
+let cachedSession: any | null = null;
+let sessionInitPromise: Promise<any> | null = null;
 let activeInferencePromise: Promise<void> = Promise.resolve();
 
 function makeTrapezoidWindow(): Float32Array {
@@ -144,11 +158,12 @@ async function ensureModelDownloaded(onStatus: (pct: number, label: string) => v
   return MODEL_PATH;
 }
 
-async function getServerOnnxSession(onStatus: (pct: number, label: string) => void): Promise<ort.InferenceSession> {
+async function getServerOnnxSession(onStatus: (pct: number, label: string) => void): Promise<any> {
   if (cachedSession) return cachedSession;
 
   if (!sessionInitPromise) {
     sessionInitPromise = (async () => {
+      const ort = await loadOnnxRuntimeNode();
       const modelFile = await ensureModelDownloaded(onStatus);
       onStatus(25, 'Initializing Native ONNX Runtime Session...');
       const session = await ort.InferenceSession.create(modelFile, {
@@ -292,6 +307,7 @@ async function runJobInference(job: OnnxStemJob): Promise<void> {
       mix.set(left.subarray(start, end), 0);
       mix.set(right.subarray(start, end), N_SAMPLES);
 
+      const ort = await loadOnnxRuntimeNode();
       const inputTensor = new ort.Tensor('float32', mix, [1, 2, N_SAMPLES]);
       const results = await session.run({ [inputName]: inputTensor });
       const outTensor = results[outputName];
