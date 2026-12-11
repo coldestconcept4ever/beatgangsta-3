@@ -6131,6 +6131,10 @@ export const refinePitchNetExactRemake = async (params: {
     : '';
   const starredStr = getStarredPluginsPrompt(params.starredPlugins || []);
 
+  const starredPriorityDiktat = (params.starredPlugins && params.starredPlugins.length > 0)
+    ? `SPOTLIGHT PRIORITY RULE (5-STAR RAP CHAIN): The user has starred ${params.starredPlugins.length} plugins in their Spotlight Priority slots (${params.starredPlugins.join(', ')}). You MUST prioritize and feature these starred plugins across EVERY track instrument, bus insert, and master chain whenever possible to honor their custom Rap Chain preference.`
+    : '';
+
   const nonJsfxDiktat = (params.dawType === 'REAPER' || params.dawType === 'Reaper')
     ? ''
     : 'STRICT RULE: NEVER recommend REAPER/JSFX ("JS:" or "Rea*") plugins.';
@@ -6191,6 +6195,7 @@ YOUR EXACT TASKS:
 
 ${nonJsfxDiktat}
 ${jsfxDiktat}
+${starredPriorityDiktat}
 USER GEAR RACK (Only recommend plugins from this list):
 ${pluginListStr}
 ${analogStr}
