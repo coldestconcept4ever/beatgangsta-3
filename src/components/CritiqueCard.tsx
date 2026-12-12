@@ -1167,8 +1167,12 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                   onClick={() => processedAudioInputRef.current?.click()}
                   className={`px-4 py-2 rounded-full font-black text-[10px] uppercase tracking-widest transition-all shadow-md hover:scale-105 active:scale-95 flex items-center gap-2 ${
                     theme === 'coldest'
-                      ? 'bg-purple-600 text-white hover:bg-purple-700'
-                      : 'bg-purple-500/20 text-purple-300 hover:bg-purple-500/30'
+                      ? 'bg-sky-500 text-white hover:bg-sky-600'
+                      : theme === 'chef-mode'
+                        ? 'bg-orange-500 text-white hover:bg-orange-600'
+                        : theme === 'crazy-bird'
+                          ? 'bg-red-500 text-white hover:bg-red-600'
+                          : 'bg-emerald-500 text-white hover:bg-emerald-600'
                   }`}
                 >
                   <Upload className="w-3 h-3" />
@@ -2535,7 +2539,12 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                                       {(plugin.band || plugin.routing) && (
                                         <div className="flex flex-wrap gap-2 mb-2">
                                           {plugin.band && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-sky-500/20 text-sky-600' : 'bg-black/10'}`}>{plugin.band}</span>}
-                                          {plugin.routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-purple-500/20 text-purple-600' : 'bg-black/10'}`}>{plugin.routing}</span>}
+                                          {plugin.routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${
+                                     theme === 'coldest' ? 'bg-sky-500/20 text-sky-700' :
+                                     theme === 'chef-mode' ? 'bg-orange-500/20 text-orange-700' :
+                                     theme === 'crazy-bird' ? 'bg-red-500/20 text-red-300' :
+                                     'bg-emerald-500/20 text-emerald-300'
+                                   }`}>{plugin.routing}</span>}
                                         </div>
                                       )}
                                       <div className="space-y-1">
@@ -2561,7 +2570,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
                               {(plugin.band || plugin.routing) && (
                                 <div className="flex flex-wrap gap-2 mb-2">
                                   {plugin.band && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-sky-500/20 text-sky-600' : 'bg-black/10'}`}>{plugin.band}</span>}
-                                  {plugin.routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-purple-500/20 text-purple-600' : 'bg-black/10'}`}>{plugin.routing}</span>}
+                                  {plugin.routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-sky-500/20 text-sky-700' : 'bg-black/10'}`}>{plugin.routing}</span>}
                                 </div>
                               )}
                               <div className="space-y-1">
