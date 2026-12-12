@@ -90,7 +90,7 @@ export const PluginBubble: React.FC<PluginBubbleProps> = ({
             <button 
               onClick={onRegenerate} 
               disabled={isRegenerating}
-              className="p-1.5 rounded-full bg-purple-100 hover:bg-purple-200 text-purple-700 transition-all shadow-sm"
+              className={theme === 'coldest' ? 'p-1.5 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-700 transition-all shadow-sm' : theme === 'chef-mode' ? 'p-1.5 rounded-full bg-orange-100 hover:bg-orange-200 text-orange-700 transition-all shadow-sm' : theme === 'crazy-bird' ? 'p-1.5 rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-300 transition-all shadow-sm' : 'p-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 transition-all shadow-sm'}
               title="Regenerate Settings"
             >
               <RefreshCw className={`w-3 h-3 ${isRegenerating ? 'animate-spin' : ''}`} />
@@ -210,7 +210,7 @@ export const PluginBubble: React.FC<PluginBubbleProps> = ({
           {(band || routing) && (
             <div className="flex flex-wrap gap-2 mb-2">
               {band && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-sky-500/20 text-sky-300' : 'bg-black/10'}`}>{band}</span>}
-              {routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-purple-500/20 text-purple-300' : 'bg-black/10'}`}>{routing}</span>}
+              {routing && <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-md ${theme === 'coldest' ? 'bg-sky-500/20 text-sky-700' : theme === 'chef-mode' ? 'bg-orange-500/20 text-orange-700' : theme === 'crazy-bird' ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300'}`}>{routing}</span>}
             </div>
           )}
           

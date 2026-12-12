@@ -435,7 +435,7 @@ export async function runPitchNetExactRemakePipeline(
     }
   };
 
-  if (decodedUploaded.length > 0) {
+  if (input.isExactRemake && decodedUploaded.length > 0) {
     onPhaseProgress?.(14, `Running Studio Neural HTDemucs 6-Stem Splitter on "${decodedUploaded[0].fileName}" (0 AI tokens)...`);
     isolatedPrimaryStems = await splitAudioBufferIntoStems(
       decodedUploaded[0].buffer,
@@ -444,7 +444,7 @@ export async function runPitchNetExactRemakePipeline(
     );
     mapSplitToRepairEntries(isolatedPrimaryStems, '');
   } else {
-    // Keep uploaded individual stems + clean them
+    // Keep uploaded individual stems + clean them without splitting when remake mode is OFF
     for (const item of decodedUploaded) {
       const cleanName = item.fileName.replace(/\.[^/.]+$/, '') + '_Cleaned.wav';
       stemEntriesToClean.push({
@@ -457,8 +457,8 @@ export async function runPitchNetExactRemakePipeline(
         pitchNetInputs.push({ fileName: cleanName, roleLabel: item.roleLabel, buffer: item.buffer });
       }
     }
-    // If Reference audio was attached alongside Mix/Stems OR as the sole input, split it so PitchNet can extract its vibe & stems!
-    if (decodedRef) {
+    // If Reference audio was attached and remake mode is ON, split it. If OFF, use reference as companion/album sister track context.
+    if (decodedRef && input.isExactRemake) {
       onPhaseProgress?.(18, `Splitting Reference Track "${decodedRef.fileName}" into stems (0 AI tokens)...`);
       isolatedRefStems = await splitAudioBufferIntoStems(
         decodedRef.buffer,

@@ -4938,6 +4938,78 @@ if (process.env.NODE_ENV !== 'production') {
     }
   });
 
+  // Spotlight Presets (max 20 per user strict enforcement)
+  app.get("/api/spotlight-presets/load", async (req, res) => {
+    try {
+      const { uid } = req.query;
+      if (!uid) return res.status(400).json({ error: "UID is required" });
+      const client = await getDb();
+      if (!client) return res.status(500).json({ error: "Database not available" });
+      const result = await client.execute({
+        sql: `SELECT * FROM spotlight_presets WHERE uid = ? ORDER BY created_at DESC`,
+        args: [uid as string]
+      });
+      const presets = result.rows.map(row => ({
+        id: row.id,
+        presetName: row.preset_name,
+        plugins: JSON.parse(row.plugins as string || '[]'),
+        createdAt: row.created_at
+      }));
+      res.json({ presets });
+    } catch (error) {
+      console.error("Error loading spotlight presets:", error);
+      res.status(500).json({ error: "Failed to load spotlight presets" });
+    }
+  });
+
+  app.post("/api/spotlight-presets/save", async (req, res) => {
+    try {
+      const { uid, presetName, plugins } = req.body;
+      if (!uid || !presetName || !Array.isArray(plugins)) {
+        return res.status(400).json({ error: "Invalid request parameters" });
+      }
+      const client = await getDb();
+      if (!client) return res.status(500).json({ error: "Database not available" });
+
+      const countRes = await client.execute({
+        sql: `SELECT COUNT(*) as cnt FROM spotlight_presets WHERE uid = ?`,
+        args: [uid]
+      });
+      const currentCount = Number(countRes.rows[0]?.cnt || 0);
+      if (currentCount >= 20) {
+        return res.status(400).json({ error: "Preset limit reached (max 20 presets allowed)." });
+      }
+
+      const id = 'preset_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+      await client.execute({
+        sql: `INSERT INTO spotlight_presets (id, uid, preset_name, plugins) VALUES (?, ?, ?, ?)`,
+        args: [id, uid, presetName.trim(), JSON.stringify(plugins)]
+      });
+
+      res.json({ success: true, id });
+    } catch (error) {
+      console.error("Error saving spotlight preset:", error);
+      res.status(500).json({ error: "Failed to save spotlight preset" });
+    }
+  });
+
+  app.delete("/api/spotlight-presets/delete", async (req, res) => {
+    try {
+      const { uid, id } = req.body;
+      if (!uid || !id) return res.status(400).json({ error: "Invalid parameters" });
+      const client = await getDb();
+      if (!client) return res.status(500).json({ error: "Database not available" });
+      await client.execute({
+        sql: `DELETE FROM spotlight_presets WHERE id = ? AND uid = ?`,
+        args: [id, uid]
+      });
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error deleting spotlight preset:", error);
+      res.status(500).json({ error: "Failed to delete spotlight preset" });
+    }
+  });
+
   app.post("/api/gemini", sensitiveLimiter, async (req, res) => {
     // Increase timeout for long-running AI generations
     req.setTimeout(600000); // 10 minutes

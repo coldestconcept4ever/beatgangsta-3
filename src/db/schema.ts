@@ -28,5 +28,14 @@ export async function initDb() {
       PRIMARY KEY (uid, category, preset_name)
     )
   `);
+  await turso.execute(`
+    CREATE TABLE IF NOT EXISTS spotlight_presets (
+      id TEXT PRIMARY KEY,
+      uid TEXT NOT NULL,
+      preset_name TEXT NOT NULL,
+      plugins TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
   console.log('Database initialized');
 }
