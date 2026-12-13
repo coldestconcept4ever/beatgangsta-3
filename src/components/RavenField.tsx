@@ -290,7 +290,7 @@ export const AvianField: React.FC = () => {
   ];
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[radial-gradient(circle_at_center,transparent_0%,rgba(0,0,0,0.8)_100%)]">
+    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
       <svg className="absolute w-0 h-0">
         <defs>
           <linearGradient id="ravenGrad" x1="0%" y1="0%" x2="100%" y2="100%">
