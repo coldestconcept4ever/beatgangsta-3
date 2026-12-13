@@ -9,6 +9,7 @@
 
 import { DrumPattern, MidiNote } from '../types';
 import { TranscriptionDiagnostic } from './audioPitchAnalyzer';
+import { createTimeSlice, yieldToMain } from './yieldToMain';
 
 const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -72,7 +73,7 @@ export interface PitchNetFullTrackAnalysis {
   };
 }
 
-const yieldToUI = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const yieldToUI = yieldToMain;
 
 // Cached Hann windows and bit-reversal tables per FFT size for fast repeated frame scans
 const hannWindowCache = new Map<number, Float32Array>();
@@ -643,8 +644,9 @@ export async function extractPitchNetMidiFromBuffer(
   let totalCentroidWeighted = 0;
   let totalEnergyWeight = 0;
 
+  const timeSlice = createTimeSlice(10);
   for (let f = 0; f < numFrames; f++) {
-    if (f % 40 === 0) await yieldToUI();
+    if ((f & 3) === 0 && f > 0) await timeSlice.maybeYield();
     const start = f * hopSamples;
     const slice = mono.subarray(start, Math.min(mono.length, start + fftSize));
 

@@ -26,6 +26,7 @@ import { audioBufferToWavBlob } from '../utils/wavEncoder';
 import { BeatRecipe, SampleVaultItem } from '../types';
 import { DEFAULT_COSMOS_FACTORY_SAMPLES } from './SampleVaultModal';
 import { repairWavyVocalBuffer } from '../utils/stemArtifactRepair';
+import { yieldToMain } from '../utils/yieldToMain';
 import {
   isMobileOrLowMemoryDevice,
   requiresCloudOnnxOffload,
@@ -541,7 +542,7 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     setZipDownloadedSuccess(false);
 
     const safeTitle = fileName ? fileName.replace(/\.[^/.]+$/, '') : 'Isolated_Stems';
-    const yieldToUI = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const yieldToUI = yieldToMain;
 
     try {
       const zip = new JSZip();
@@ -609,7 +610,7 @@ export const AudioStemAnalyzerModal: React.FC<AudioStemAnalyzerModalProps> = ({
     const activeDefs = detectedStemDefs;
     setExportLabel(`Encoding ${activeDefs.length} Detected WAV Stems...`);
 
-    const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
+    const yieldToUI = yieldToMain;
 
     const stemWavs: Record<string, Blob> = {};
     for (let i = 0; i < activeDefs.length; i++) {

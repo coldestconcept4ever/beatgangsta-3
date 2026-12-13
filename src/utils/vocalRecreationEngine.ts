@@ -2,6 +2,7 @@
 // 100% Client-Side Audio Reconstruction + Real RVC v2 ONNX Neural Voice Conversion Pipeline
 
 import * as ort from 'onnxruntime-web/webgpu';
+import { createTimeSlice, yieldToMain } from './yieldToMain';
 
 export function configureVocalOrtWasm(wasmUrl?: string): void {
   ort.env.wasm.numThreads = 1;
@@ -34,7 +35,7 @@ export interface VocalRecreationResult {
   engineLabel: string;
 }
 
-const yieldToUI = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldToUI = yieldToMain;
 
 function computeBufferRms(buf: AudioBuffer): number {
   let sum = 0;
@@ -361,11 +362,14 @@ export async function computeHarmonicResynthesisArrays(
   const deWaterAmt = Math.max(0, Math.min(1, settings.deWaterStrengthPct / 100));
   const envSmoothRadius = Math.max(4, Math.round((240 * fftSize) / sampleRate));
 
+  const analysisSlice = createTimeSlice(10);
   for (let f = 0; f < numFrames; f++) {
     if (f % 40 === 0) {
       const pct = 10 + Math.round((f / numFrames) * 42);
       onProgress?.(pct, `Extracting pitch & vowel formants (Frame ${f + 1}/${numFrames})...`);
-      await yieldToUI();
+      await analysisSlice.forceYield();
+    } else if ((f & 3) === 0) {
+      await analysisSlice.maybeYield();
     }
 
     const start = f * hopSize;
@@ -484,11 +488,14 @@ export async function computeHarmonicResynthesisArrays(
   let currentEnvAmp = 0;
   const centerAlignOffset = (fftSize >> 1) - (hopSize >> 1);
 
+  const synthSlice = createTimeSlice(10);
   for (let f = 0; f < numFrames; f++) {
     if (f % 45 === 0) {
       const pct = 58 + Math.round((f / numFrames) * 30);
       onProgress?.(pct, `Rendering harmonic overtones (Frame ${f + 1}/${numFrames})...`);
-      await yieldToUI();
+      await synthSlice.forceYield();
+    } else if ((f & 3) === 0) {
+      await synthSlice.maybeYield();
     }
 
     const baseF0 = smoothedF0[f];

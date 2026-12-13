@@ -34,8 +34,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AudioStemAnalyzerModal } from './components/AudioStemAnalyzerModal';
 import { VocalRepairStudioModal } from './components/VocalRepairStudioModal';
 import { unlockAudioContext } from './utils/mobileAudio';
-const RecipeCard = React.lazy(() => import('./components/RecipeCard').then(m => ({ default: m.RecipeCard })));
-const CritiqueCard = React.lazy(() => import('./components/CritiqueCard').then(m => ({ default: m.CritiqueCard })));
+import { RecipeCard } from './components/RecipeCard';
+import { CritiqueCard } from './components/CritiqueCard';
 const Mascot = React.lazy(() => import('./components/Mascot').then(m => ({ default: m.Mascot })));
 const PaymentMethodModal = React.lazy(() => import('./components/PaymentMethodModal').then(m => ({ default: m.PaymentMethodModal })));
 
@@ -58,7 +58,7 @@ const DrumKitModal = React.lazy(() => import('./components/DrumKitModal').then(m
 const CloudSyncModal = React.lazy(() => import('./components/CloudSyncModal').then(m => ({ default: m.CloudSyncModal })));
 const RestoreBackupModal = React.lazy(() => import('./components/RestoreBackupModal').then(m => ({ default: m.RestoreBackupModal })));
 const LegalConsentBanner = React.lazy(() => import('./components/LegalConsentBanner').then(m => ({ default: m.LegalConsentBanner })));
-const RecipeViewerModal = React.lazy(() => import('./components/RecipeViewerModal').then(m => ({ default: m.RecipeViewerModal })));
+import { RecipeViewerModal } from './components/RecipeViewerModal';
 const SampleVaultModal = React.lazy(() => import('./components/SampleVaultModal').then(m => ({ default: m.SampleVaultModal })));
 import { TutorialOverlay } from './components/TutorialOverlay';
 import { StatusPage } from './components/StatusPage';

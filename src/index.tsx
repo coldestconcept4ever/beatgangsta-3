@@ -10,6 +10,18 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 // This typically happens after a new deployment when the old chunks are no longer available
 window.addEventListener('vite:preloadError', (event) => {
   console.warn('Vite preload error detected. Reloading page...', event);
+  try {
+    const lastReload = Number(sessionStorage.getItem('bg_preload_reload_ts') || '0');
+    const now = Date.now();
+    if (now - lastReload < 15000) {
+      event.preventDefault();
+      console.warn('Skipping immediate reload to prevent reload loop.');
+      return;
+    }
+    sessionStorage.setItem('bg_preload_reload_ts', String(now));
+  } catch {
+    // Ignore sessionStorage errors
+  }
   window.location.reload();
 });
 

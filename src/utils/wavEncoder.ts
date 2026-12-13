@@ -1,7 +1,7 @@
 // 100% Client-Side Local AudioBuffer to WAV File Encoder (0 Token, 0 Internet Cost)
 // Memory-optimized: Writes directly into DataView without intermediate interleaved Float32Array allocations.
 
-const yieldToUI = () => new Promise(resolve => setTimeout(resolve, 0));
+import { createTimeSlice } from './yieldToMain';
 
 export async function audioBufferToWav(buffer: AudioBuffer, opt?: { float32?: boolean }): Promise<ArrayBuffer> {
   const numChannels = buffer.numberOfChannels;
@@ -48,10 +48,11 @@ export async function audioBufferToWav(buffer: AudioBuffer, opt?: { float32?: bo
   const chan1 = numChannels > 1 ? buffer.getChannelData(1) : null;
 
   let offset = 44;
+  const slice = createTimeSlice(10);
   if (format === 1) {
     // 16-bit PCM: write directly from channel buffers without intermediate interleaved array
     for (let i = 0; i < length; i++) {
-      if (i % 50000 === 0) await yieldToUI();
+      if ((i & 16383) === 0 && i > 0) await slice.maybeYield();
       const s0 = Math.max(-1, Math.min(1, chan0[i]));
       view.setInt16(offset, s0 < 0 ? s0 * 0x8000 : s0 * 0x7fff, true);
       offset += 2;
@@ -65,7 +66,7 @@ export async function audioBufferToWav(buffer: AudioBuffer, opt?: { float32?: bo
   } else {
     // 32-bit Float
     for (let i = 0; i < length; i++) {
-      if (i % 50000 === 0) await yieldToUI();
+      if ((i & 16383) === 0 && i > 0) await slice.maybeYield();
       view.setFloat32(offset, chan0[i], true);
       offset += 4;
 

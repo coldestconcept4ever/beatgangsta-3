@@ -15,6 +15,7 @@ import {
   runNeuralSixStemSeparation,
 } from './stemInference';
 import { getSharedAudioContext, requiresCloudOnnxOffload } from './mobileAudio';
+import { createTimeSlice, yieldToMain } from './yieldToMain';
 
 export type StemKey =
   | 'kick'
@@ -99,7 +100,7 @@ export interface RawSeparatedStemData {
   detectedStems: Record<StemKey, StemDetectionInfo>;
 }
 
-const yieldToUI = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const yieldToUI = yieldToMain;
 
 async function resampleTo44100Stereo(
   audioBuffer: AudioBuffer
@@ -523,7 +524,7 @@ function bandCurve(freq: number, lowCut: number, lowFull: number, highFull: numb
   return 1;
 }
 
-function analyzeChunkSTFT(
+async function analyzeChunkSTFT(
   leftData: Float32Array,
   rightData: Float32Array,
   chunkStart: number,
@@ -533,7 +534,7 @@ function analyzeChunkSTFT(
   bandMap: BandMapping,
   isDeepMode: boolean,
   isMonoInput: boolean
-): ChunkSTFT {
+): Promise<ChunkSTFT> {
   const { fftSize, hopSize, numBins, hann } = fftCtx;
   const padSamples = fftSize; // full FFT window padding for exact COLA reconstruction
   const segStart = chunkStart - padSamples;
@@ -555,8 +556,10 @@ function analyzeChunkSTFT(
   const workRRe = new Float32Array(fftSize);
   const workRIm = new Float32Array(fftSize);
   const totalLen = leftData.length;
+  const slice = createTimeSlice(10);
 
   for (let t = 0; t < numFrames; t++) {
+    if ((t & 3) === 0 && t > 0) await slice.maybeYield();
     const frameOrigin = segStart + t * hopSize;
     for (let n = 0; n < fftSize; n++) {
       const idx = frameOrigin + n;
@@ -619,6 +622,7 @@ function analyzeChunkSTFT(
 
   // Horizontal median across time frames per frequency bin
   for (let k = 0; k < numBins; k++) {
+    if ((k & 31) === 0 && k > 0) await slice.maybeYield();
     for (let t = 0; t < numFrames; t++) {
       const t0 = Math.max(0, t - Kt);
       const t1 = Math.min(numFrames - 1, t + Kt);
@@ -633,6 +637,7 @@ function analyzeChunkSTFT(
   // Vertical median across frequency bins per time frame
   const pExp = isDeepMode ? 2.4 : 2.0;
   for (let t = 0; t < numFrames; t++) {
+    if ((t & 3) === 0 && t > 0) await slice.maybeYield();
     const base = t * numBins;
     for (let k = 0; k < numBins; k++) {
       const k0 = Math.max(0, k - Kf);
@@ -684,6 +689,7 @@ function analyzeChunkSTFT(
   const midBandTotalBins = Math.max(1, k4500 - k450 + 1);
 
   for (let t = 0; t < numFrames; t++) {
+    if ((t & 7) === 0 && t > 0) await slice.maybeYield();
     const base = t * numBins;
     let sE = 0,
       sH = 0,
@@ -882,7 +888,7 @@ function analyzeChunkSTFT(
   // ERB Band Compression + KL-NMF Factorization in Deep Mode
   let nmfPrior: Float32Array | null = null;
   if (isDeepMode && numFrames >= 8) {
-    nmfPrior = computeChunkNmfPriors(
+    nmfPrior = await computeChunkNmfPriors(
       magTot,
       hRatio,
       pRatio,
@@ -936,7 +942,7 @@ function analyzeChunkSTFT(
  * Decomposes mix spectrogram V ≈ W * H_act into R=16 latent sound bases,
  * classifies each basis by spectral/temporal physics, and builds soft priors.
  */
-function computeChunkNmfPriors(
+async function computeChunkNmfPriors(
   magTot: Float32Array,
   hRatio: Float32Array,
   pRatio: Float32Array,
@@ -945,7 +951,7 @@ function computeChunkNmfPriors(
   numFrames: number,
   numBins: number,
   isMonoInput: boolean
-): Float32Array {
+): Promise<Float32Array> {
   const B = bandMap.numBands;
   const T = numFrames;
   const R = 16;
@@ -994,8 +1000,10 @@ function computeChunkNmfPriors(
   const WH = new Float32Array(B * T);
   const Q = new Float32Array(B * T);
   const iterations = 28;
+  const slice = createTimeSlice(10);
 
   for (let iter = 0; iter < iterations; iter++) {
+    await slice.maybeYield();
     // 1. Compute WH & Q = V / WH
     for (let t = 0; t < T; t++) {
       const btBase = t * B;
@@ -1141,6 +1149,7 @@ function computeChunkNmfPriors(
   const priors = new Float32Array(13 * B * T);
   const btStride = B * T;
   for (let t = 0; t < T; t++) {
+    if ((t & 7) === 0 && t > 0) await slice.maybeYield();
     for (let b = 0; b < B; b++) {
       let tot = 1e-9;
       for (let r = 0; r < R; r++) {
@@ -1360,7 +1369,7 @@ export async function separateRawChannelsIntoStems(
     );
     await yieldToUI();
 
-    const chunk = analyzeChunkSTFT(
+    const chunk = await analyzeChunkSTFT(
       leftData,
       rightData,
       start,
@@ -1380,8 +1389,10 @@ export async function separateRawChannelsIntoStems(
 
     const frameE = new Float64Array(13);
     const frameFloor = Math.max(1e-10, mixSqSum / Math.max(1, length)) * fftSize * 0.004;
+    const passSlice = createTimeSlice(10);
 
     for (let t = chunk.validStartFrame; t < chunk.validEndFrame; t++) {
+      if ((t & 7) === 0 && t > chunk.validStartFrame) await passSlice.maybeYield();
       frameE.fill(0);
       let mixFrameE = 0;
       const base = t * chunk.numBins;
@@ -1590,7 +1601,7 @@ export async function separateRawChannelsIntoStems(
 
     const chunk = cacheChunks
       ? cachedChunks[cIdx]
-      : analyzeChunkSTFT(
+      : await analyzeChunkSTFT(
           leftData,
           rightData,
           start,
@@ -1629,8 +1640,10 @@ export async function separateRawChannelsIntoStems(
 
     // Compute sharpened Wiener masks [activeCount * numBins] per frame & run IFFT overlap-add
     const frameMasks = new Float32Array(activeIndices.length * chunk.numBins);
+    const synthSlice = createTimeSlice(10);
 
     for (let t = 0; t < chunk.numFrames; t++) {
+      if ((t & 3) === 0 && t > 0) await synthSlice.maybeYield();
       const base = t * chunk.numBins;
       for (let k = 0; k < chunk.numBins; k++) {
         const freq = k * binHz;

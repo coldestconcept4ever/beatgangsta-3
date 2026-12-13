@@ -3,6 +3,8 @@
  * using the Web Audio API. Calculates Integrated LUFS approximation, True Peak (dBTP),
  * and Crest Factor.
  */
+import { createTimeSlice } from './yieldToMain';
+
 export interface AudioPhysicalMetrics {
   integratedLufs: number;
   truePeak: number;
@@ -44,11 +46,15 @@ export const analyzePhysicalCharacteristics = async (
     
     // Scan every single sample (stepSize = 1) to ensure 100% full-resolution, high-fidelity analysis of the entire stems
     const stepSize = 1;
+    const slice = createTimeSlice(10);
     
     for (let c = 0; c < Math.min(channelsCount, 2); c++) {
       const channelData = audioBuffer.getChannelData(c);
       const len = channelData.length;
       for (let i = 0; i < len; i += stepSize) {
+        if ((i & 32767) === 0 && i > 0) {
+          await slice.maybeYield();
+        }
         const val = channelData[i];
         const absVal = Math.abs(val);
         if (absVal > absolutePeak) {
@@ -154,11 +160,15 @@ export const analyzeCombinedStems = async (
     let totalSamples = 0;
     let sumSquares = 0;
     let absolutePeak = 0;
+    const slice = createTimeSlice(10);
 
     for (let c = 0; c < targetChannels; c++) {
       const channelDatas = buffers.map(b => b.numberOfChannels > c ? b.getChannelData(c) : null);
 
       for (let i = 0; i < maxLen; i++) {
+        if ((i & 16383) === 0 && i > 0) {
+          await slice.maybeYield();
+        }
         let summedSample = 0;
         for (let b = 0; b < buffers.length; b++) {
           const data = channelDatas[b];
