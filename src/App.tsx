@@ -23,6 +23,7 @@ import { alignSongLengthToEvenGrid, normalizeEvenSectionLengths } from './utils/
 import { runPitchNetExactRemakePipeline } from './utils/exactRemakePipeline';
 import { shouldUsePitchNetRemakePipeline } from './utils/exactRemakeHelpers';
 import { getSampleVaultPromptExamples } from './utils/sampleVaultSanitizer';
+import { safeSetItem, safeSetJson, saveHistorySafely, saveVaultSafely, saveCritiquesSafely, stripHeavyBlobsFromRecipe } from './utils/storageUtils';
 import { signInWithFirebasePopupOnly, syncFirebaseSessionWithServer, logout as firebaseLogout } from './lib/firebaseAuth';
 
 import { AvianField } from './components/RavenField';
@@ -486,7 +487,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('bg_country', currentCountry);
+    safeSetItem('bg_country', currentCountry);
   }, [currentCountry]);
 
   useEffect(() => {
@@ -549,7 +550,7 @@ const App: React.FC = () => {
 
   const saveTutorialProgress = async (progress: TutorialProgress) => {
     setTutorialProgress(progress);
-    localStorage.setItem('bg_tutorial_progress', JSON.stringify(progress));
+    safeSetJson('bg_tutorial_progress', progress);
     
     if (user) {
       try {
@@ -572,13 +573,13 @@ const App: React.FC = () => {
       const { data } = await res.json();
       if (data) {
           setTutorialProgress(data);
-          localStorage.setItem('bg_tutorial_progress', JSON.stringify(data));
+          safeSetJson('bg_tutorial_progress', data);
           
           // Determine if we should show splash and where to start
           if (data.isFullyCompleted) {
             if (showSplash) setShowWelcomeSplash('back');
             setTutorialPhase('done');
-            localStorage.setItem('bg_tutorial_completed', 'true');
+            safeSetItem('bg_tutorial_completed', 'true');
           } else {
             if (showSplash) setShowWelcomeSplash('back');
             setTutorialPhase(data.currentPhase);
@@ -692,18 +693,18 @@ const App: React.FC = () => {
     // @ts-ignore
     if (typeof navigator !== 'undefined' && (navigator.globalPrivacyControl === '1' || navigator.globalPrivacyControl === true)) {
       if (localStorage.getItem('bg_cookie_consent') !== 'false') {
-        localStorage.setItem('bg_cookie_consent', 'false');
+        safeSetItem('bg_cookie_consent', 'false');
         console.log('GPC Signal detected: Automatically opted out of non-essential tracking.');
       }
     }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('bg_library', JSON.stringify(plugins));
+    safeSetJson('bg_library', plugins);
   }, [plugins]);
 
   useEffect(() => {
-    localStorage.setItem('bg_deleted_plugins', JSON.stringify(deletedPlugins));
+    safeSetJson('bg_deleted_plugins', deletedPlugins);
   }, [deletedPlugins]);
 
   const resetDeletionTimer = () => {
@@ -869,8 +870,8 @@ const App: React.FC = () => {
         const res = await fetchWithDetailedError('/api/auth/accept-terms', { method: 'POST' });
         const updatedUser = { ...user, termsAccepted: true };
         setUser(updatedUser);
-        localStorage.setItem('bg_user', JSON.stringify(updatedUser));
-        localStorage.setItem('bg_terms_accepted', 'true');
+        safeSetJson('bg_user', updatedUser);
+        safeSetItem('bg_terms_accepted', 'true');
         setShowConsentModal(false);
         setHasAcceptedTerms(true);
       } catch (err: any) {
@@ -882,7 +883,7 @@ const App: React.FC = () => {
     } else {
       // User is not signed in yet, store consent in localStorage
       console.log("User consented before sign-in, storing in localStorage");
-      localStorage.setItem('bg_pending_consent', 'true');
+      safeSetItem('bg_pending_consent', 'true');
       setHasAcceptedTerms(true);
       setShowConsentModal(false);
     }
@@ -905,10 +906,10 @@ const App: React.FC = () => {
         const sessionData = await syncFirebaseSessionWithServer(accessToken, idToken);
         if (sessionData.user) {
           setUser(sessionData.user);
-          localStorage.setItem('bg_user', JSON.stringify(sessionData.user));
+          safeSetJson('bg_user', sessionData.user);
           if (sessionData.user.termsAccepted) {
             setHasAcceptedTerms(true);
-            localStorage.setItem('bg_terms_accepted', 'true');
+            safeSetItem('bg_terms_accepted', 'true');
           }
           setError(null);
 
@@ -916,11 +917,11 @@ const App: React.FC = () => {
             fetchWithDetailedError('/api/auth/accept-terms', { method: 'POST' })
               .then(() => {
                 localStorage.removeItem('bg_pending_consent');
-                localStorage.setItem('bg_terms_accepted', 'true');
+                safeSetItem('bg_terms_accepted', 'true');
                 setUser(prev => {
                   if (prev) {
                     const updated = { ...prev, termsAccepted: true };
-                    localStorage.setItem('bg_user', JSON.stringify(updated));
+                    safeSetJson('bg_user', updated);
                     return updated;
                   }
                   return null;
@@ -1400,7 +1401,7 @@ The AI was unable to verify these parameters. Please investigate.`;
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('bg_xpand_presets', JSON.stringify(xpandPresets));
+    safeSetJson('bg_xpand_presets', xpandPresets);
     if (user) {
       handleSaveXpandPresets(xpandPresets);
     }
@@ -1771,7 +1772,7 @@ The AI was unable to verify these parameters. Please investigate.`;
     if (tutorialPhase === 'library_populated' && tutorialStep === activeTutorialSteps.length - 1) {
       if (isVerified) {
         setTutorialPhase('done');
-        localStorage.setItem('bg_tutorial_completed', 'true');
+        safeSetItem('bg_tutorial_completed', 'true');
         setShowTutorial(false);
         return;
       }
@@ -1786,7 +1787,7 @@ The AI was unable to verify these parameters. Please investigate.`;
       setShowTutorial(false);
       if (tutorialPhase === 'first_recipe') {
         setTutorialPhase('done');
-        localStorage.setItem('bg_tutorial_completed', 'true');
+        safeSetItem('bg_tutorial_completed', 'true');
       }
     }
   };
@@ -1794,7 +1795,7 @@ The AI was unable to verify these parameters. Please investigate.`;
   const handleCompleteTutorial = () => {
     setShowTutorial(false);
     setTutorialPhase('done');
-    localStorage.setItem('bg_tutorial_completed', 'true');
+    safeSetItem('bg_tutorial_completed', 'true');
   };
 
   const handleResetLibrary = async () => {
@@ -1937,23 +1938,23 @@ The AI was unable to verify these parameters. Please investigate.`;
   });
 
   useEffect(() => {
-    localStorage.setItem('bg_analog_instruments_v2', JSON.stringify(analogInstruments));
+    safeSetJson('bg_analog_instruments_v2', analogInstruments);
   }, [analogInstruments]);
 
   useEffect(() => {
-    localStorage.setItem('bg_analog_hardware_v2', JSON.stringify(analogHardware));
+    safeSetJson('bg_analog_hardware_v2', analogHardware);
   }, [analogHardware]);
 
   useEffect(() => {
-    localStorage.setItem('bg_drum_kits', JSON.stringify(drumKits));
+    safeSetJson('bg_drum_kits', drumKits);
   }, [drumKits]);
 
   useEffect(() => {
-    localStorage.setItem('bg_deleted_instruments', JSON.stringify(deletedInstruments));
+    safeSetJson('bg_deleted_instruments', deletedInstruments);
   }, [deletedInstruments]);
 
   useEffect(() => {
-    localStorage.setItem('bg_deleted_hardware', JSON.stringify(deletedHardware));
+    safeSetJson('bg_deleted_hardware', deletedHardware);
   }, [deletedHardware]);
   const [starredHardware, setStarredHardware] = useState<string[]>(() => {
     try {
@@ -2053,7 +2054,7 @@ The AI was unable to verify these parameters. Please investigate.`;
           setShowTutorial(true);
         } else if (tutorialPhase === 'cloudflare_2') {
           setTutorialPhase('done');
-          localStorage.setItem('bg_tutorial_completed', 'true');
+          safeSetItem('bg_tutorial_completed', 'true');
           setShowTutorial(false);
         }
     } catch (err: any) {
@@ -2077,11 +2078,11 @@ The AI was unable to verify these parameters. Please investigate.`;
   }, [hasRestoredBackup]);
 
   useEffect(() => {
-    localStorage.setItem('bg_starred_hardware', JSON.stringify(starredHardware));
+    safeSetJson('bg_starred_hardware', starredHardware);
   }, [starredHardware]);
 
   useEffect(() => {
-    localStorage.setItem('bg_starred_plugins', JSON.stringify(starredPlugins));
+    safeSetJson('bg_starred_plugins', starredPlugins);
   }, [starredPlugins]);
 
   useEffect(() => {
@@ -2121,7 +2122,7 @@ The AI was unable to verify these parameters. Please investigate.`;
       const tier = localStorage.getItem('bg_api_tier');
       if (key && !tier) {
         const detected = await detectAPITier(key);
-        localStorage.setItem('bg_api_tier', detected);
+        safeSetItem('bg_api_tier', detected);
       }
     };
     checkTier();
@@ -2136,7 +2137,7 @@ The AI was unable to verify these parameters. Please investigate.`;
 
   useEffect(() => {
     if (dawType) {
-      localStorage.setItem('bg_daw_type', dawType);
+      safeSetItem('bg_daw_type', dawType);
       if (dawType !== 'REAPER' && dawType !== 'Reaper') {
         setIsJsfxMode(false);
       }
@@ -2377,13 +2378,13 @@ The AI was unable to verify these parameters. Please investigate.`;
       if (!currentPin) {
         currentPin = Math.floor(1000 + Math.random() * 9000).toString();
         setReaperSyncPin(currentPin);
-        localStorage.setItem('beatgangsta_reaper_sync_pin', currentPin);
+        safeSetItem('beatgangsta_reaper_sync_pin', currentPin);
       }
     }
   };
 
   useEffect(() => {
-    localStorage.setItem('beatgangsta_installed_jsfx_packs', JSON.stringify(installedJsfxPacks));
+    safeSetJson('beatgangsta_installed_jsfx_packs', installedJsfxPacks);
   }, [installedJsfxPacks]);
 
   useEffect(() => {
@@ -2481,8 +2482,8 @@ The AI was unable to verify these parameters. Please investigate.`;
       const data = await response.json();
       
       if (data.success) {
-        localStorage.setItem('_mv', 'true');
-        localStorage.setItem('_master_key_temp', passcode); // Store key for admin dashboard
+        safeSetItem('_mv', 'true');
+        safeSetItem('_master_key_temp', passcode); // Store key for admin dashboard
         setM_act(true);
         setTheme('coldest');
         setDuragStyle('dragonball-purple');
@@ -2738,7 +2739,7 @@ The AI was unable to verify these parameters. Please investigate.`;
     if (newPluginsToAdd.length > 0) {
       setPlugins(prev => {
         const updated = [...prev, ...newPluginsToAdd];
-        localStorage.setItem('bg_library', JSON.stringify(updated));
+        safeSetJson('bg_library', updated);
         return updated;
       });
     }
@@ -2852,7 +2853,7 @@ The AI was unable to verify these parameters. Please investigate.`;
           const data = await res.json();
           if (data.url) {
             setCloudDriveUrl(data.url);
-            localStorage.setItem('bg_cloud_drive_url', data.url);
+            safeSetItem('bg_cloud_drive_url', data.url);
             setCloudDriveError(false);
           }
         } catch (e: any) {
@@ -2884,14 +2885,10 @@ The AI was unable to verify these parameters. Please investigate.`;
         setUser(data.user);
         if (data.user.termsAccepted) {
           setHasAcceptedTerms(true);
-          localStorage.setItem('bg_terms_accepted', 'true');
+          safeSetItem('bg_terms_accepted', 'true');
         }
         setError(null);
-        try {
-          localStorage.setItem('bg_user', JSON.stringify(data.user));
-        } catch (e) {
-          console.error("Failed to stringify user data", data.user, e);
-        }
+        safeSetJson('bg_user', data.user);
 
         // Check for pending consent
         const pendingConsent = localStorage.getItem('bg_pending_consent');
@@ -2901,8 +2898,8 @@ The AI was unable to verify these parameters. Please investigate.`;
               localStorage.removeItem('bg_pending_consent');
               const updatedUser = { ...data.user, termsAccepted: true };
               setUser(updatedUser);
-              localStorage.setItem('bg_user', JSON.stringify(updatedUser));
-              localStorage.setItem('bg_terms_accepted', 'true');
+              safeSetJson('bg_user', updatedUser);
+              safeSetItem('bg_terms_accepted', 'true');
               setHasAcceptedTerms(true);
             })
             .catch(err => console.error("Failed to save pending consent", err));
@@ -2920,7 +2917,7 @@ The AI was unable to verify these parameters. Please investigate.`;
           const urlData = await urlRes.json();
           if (urlData.url) {
             setCloudDriveUrl(urlData.url);
-            localStorage.setItem('bg_cloud_drive_url', urlData.url);
+            safeSetItem('bg_cloud_drive_url', urlData.url);
           }
         } catch (e) {
           console.error("Failed to fetch cloud drive URL", e);
@@ -2969,18 +2966,18 @@ The AI was unable to verify these parameters. Please investigate.`;
       console.log("[AUTH DEBUG] syncAuth successful, user:", data.user?.name);
       if (data.user) {
           setUser(data.user);
-          localStorage.setItem('bg_user', JSON.stringify(data.user));
+          safeSetJson('bg_user', data.user);
         }
         
         if (localStorage.getItem('bg_pending_consent') === 'true') {
           fetchWithDetailedError('/api/auth/accept-terms', { method: 'POST' })
             .then(() => {
               localStorage.removeItem('bg_pending_consent');
-              localStorage.setItem('bg_terms_accepted', 'true');
+              safeSetItem('bg_terms_accepted', 'true');
               setUser(prev => {
                 if (prev) {
                   const updated = { ...prev, termsAccepted: true };
-                  localStorage.setItem('bg_user', JSON.stringify(updated));
+                  safeSetJson('bg_user', updated);
                   return updated;
                 }
                 return null;
@@ -3153,7 +3150,7 @@ The AI was unable to verify these parameters. Please investigate.`;
 
   const handleSaveCloudPrefs = (prefs: { gear: boolean; settings: boolean; recipes: boolean; critiques: boolean }) => {
     setAutoBackupPrefs(prefs);
-    localStorage.setItem('bg_auto_backup_prefs', JSON.stringify(prefs));
+    safeSetJson('bg_auto_backup_prefs', prefs);
     setShowCloudSyncModal(false);
     
     // Trigger initial backup based on preferences
@@ -3216,7 +3213,7 @@ The AI was unable to verify these parameters. Please investigate.`;
         const result = await res.json();
         if (result.folderUrl) {
           setCloudDriveUrl(result.folderUrl);
-          localStorage.setItem('bg_cloud_drive_url', result.folderUrl);
+          safeSetItem('bg_cloud_drive_url', result.folderUrl);
         }
         if (!silent) alert(t('backup_successful'));
       } else {
@@ -3344,7 +3341,7 @@ The AI was unable to verify these parameters. Please investigate.`;
       stemTypesPreset,
       stemCustomTypesPreset
     };
-    localStorage.setItem('bg_active_ui', JSON.stringify(uiSettings));
+    safeSetJson('bg_active_ui', uiSettings);
   }, [theme, grillStyle, knifeStyle, duragStyle, pendantStyle, chainStyle, saberColor, mascotColor, showChain, highEyes, isCigarEquipped, isTossingCigar, showSparkles, stemTypesPreset, stemCustomTypesPreset]);
 
   const [vault, setVault] = useState<SavedRecipe[]>(() => {
@@ -3367,7 +3364,7 @@ The AI was unable to verify these parameters. Please investigate.`;
 
   const prevReceiptsLengthRef = useRef(receipts.length);
   useEffect(() => {
-    localStorage.setItem('bg_receipts', JSON.stringify(receipts));
+    safeSetJson('bg_receipts', receipts);
     
     // Only auto-backup if a NEW receipt was added (length increased)
     if (user && receipts.length > prevReceiptsLengthRef.current && (autoBackupPrefs.gear || autoBackupPrefs.settings || autoBackupPrefs.recipes || autoBackupPrefs.critiques)) {
@@ -3439,7 +3436,8 @@ The AI was unable to verify these parameters. Please investigate.`;
   const [history, setHistory] = useState<HistoryItem[]>(() => {
     try {
       const saved = localStorage.getItem('bg_history');
-      return saved ? (JSON.parse(saved) || []) : [];
+      const parsed = saved ? (JSON.parse(saved) || []) : [];
+      return Array.isArray(parsed) ? parsed.map(stripHeavyBlobsFromRecipe) : [];
     } catch (e) {
       return [];
     }
@@ -3458,8 +3456,8 @@ The AI was unable to verify these parameters. Please investigate.`;
         const data = await response.json();
         
         if (data.hustleUnlocked) {
-          localStorage.setItem('_hv', 'true');
-          localStorage.setItem('_cv', 'true');
+          safeSetItem('_hv', 'true');
+          safeSetItem('_cv', 'true');
           setH_act(true);
           setC_act(true);
           setTheme('hustle-time');
@@ -3482,14 +3480,16 @@ The AI was unable to verify these parameters. Please investigate.`;
 
   useEffect(() => {
     if (user) {
-      localStorage.setItem('bg_user', JSON.stringify(user));
+      safeSetJson('bg_user', user);
     } else {
-      localStorage.removeItem('bg_user');
+      try {
+        localStorage.removeItem('bg_user');
+      } catch {}
     }
-    localStorage.setItem('bg_vault', JSON.stringify(vault));
-    localStorage.setItem('bg_saved_critiques', JSON.stringify(savedCritiques));
-    localStorage.setItem('bg_folders', JSON.stringify(folders));
-    localStorage.setItem('bg_history', JSON.stringify(history));
+    saveVaultSafely(vault);
+    saveCritiquesSafely(savedCritiques);
+    safeSetJson('bg_folders', folders);
+    saveHistorySafely(history);
   }, [user, vault, savedCritiques, folders, history]);
 
   const handleSignUpClick = () => {
@@ -5283,7 +5283,7 @@ The AI was unable to verify these parameters. Please investigate.`;
     try {
       const result = await validateApiKey(key);
       if (result.valid) {
-        localStorage.setItem('bg_user_api_key', result.cleanKey || key.trim());
+        safeSetItem('bg_user_api_key', result.cleanKey || key.trim());
         setUserApiKey(result.cleanKey || key.trim());
         setShowApiKeyInput(false);
       } else {
@@ -7067,7 +7067,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         setRecipes(recipesWithAudio);
         setCritiques([]);
         const newHistory: HistoryItem[] = recipesWithAudio.map(r => ({
-          ...r,
+          ...stripHeavyBlobsFromRecipe(r),
           generatedAt: new Date().toISOString()
         }));
         setHistory(prev => [...newHistory, ...prev].slice(0, 50));
@@ -7653,7 +7653,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       onClick={(e) => {
                         e.stopPropagation();
                         if (showRigUI) {
-                          localStorage.setItem('bg_skip_auth', 'true');
+                          safeSetItem('bg_skip_auth', 'true');
                           setHasAcceptedTerms(true);
                         } else {
                           localStorage.removeItem('bg_skip_auth');
@@ -8174,7 +8174,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                 onClose={() => setShowSampleVault(false)}
                 onUpdateUser={(updated) => {
                   setUser(updated);
-                  localStorage.setItem('bg_user', JSON.stringify(updated));
+                  safeSetJson('bg_user', updated);
                 }}
               />
             </React.Suspense>
