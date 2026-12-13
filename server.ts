@@ -5202,7 +5202,7 @@ if (process.env.NODE_ENV !== 'production') {
           console.error("Error during file state polling:", pollErr);
         }
         
-        const finalConfig = safetySettings ? { ...config, safetySettings } : config;
+        const finalConfig: any = safetySettings ? { ...(config || {}), safetySettings } : { ...(config || {}) };
         
         if (finalConfig && 'customAction' in finalConfig) {
           delete finalConfig.customAction;
@@ -5213,11 +5213,19 @@ if (process.env.NODE_ENV !== 'production') {
           model.includes("gemini-2.5") ||
           model.includes("gemini-2.0") ||
           model.includes("gemini-1.5") ||
-          model.includes("gemini-3.1-pro") ||
           model === "gemini-pro";
         const effectiveModel = isDeprecatedModel ? "gemini-3.5-flash-lite" : model;
 
         const isTtsModel = effectiveModel.includes("-tts");
+        if (
+          !isTtsModel &&
+          !effectiveModel.includes("-image") &&
+          !effectiveModel.includes("embedding") &&
+          finalConfig.responseMimeType === "application/json" &&
+          finalConfig.maxOutputTokens == null
+        ) {
+          finalConfig.maxOutputTokens = 65536;
+        }
         const fallbackModels = isTtsModel
           ? [effectiveModel, "gemini-3.8-flash-tts"].filter((m, i, arr) => arr.indexOf(m) === i)
           : [effectiveModel, "gemini-3.8-flash", "gemini-4-hydrogen"].filter((m, i, arr) => arr.indexOf(m) === i);

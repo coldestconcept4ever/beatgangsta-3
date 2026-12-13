@@ -33,7 +33,7 @@ import { findExactSongData } from "../data/exactSongDatabase";
 import { fetchWithDetailedError } from "../lib/api";
 import { keepAlive } from "../lib/keepAlive";
 import { getVendorSpecificParameters, normalizeParameterName } from "../utils/pluginUtils";
-import { sanitizeJSON } from "../utils/jsonUtils";
+import { sanitizeJSON, isLikelyTruncatedJSON } from "../utils/jsonUtils";
 import { applySafeParameterMappingToCritique, applySafeParameterMappingToChain } from "../utils/safeParameterMapper";
 import { DEFAULT_OWNED_XPAND_PRESETS } from "../data/xpandPresets";
 import { ensureRealVaultSamples, getSampleVaultPromptExamples, getSampleVaultPromptManifest } from "../utils/sampleVaultSanitizer";
@@ -694,38 +694,10 @@ const ADVANCED_MIDI_PROMPT = `
     CRITICAL - CHORD POLYPHONY RULE:
     - For Chords: You MUST write chord notes in a single object inside the 'midiNotes' array with a comma-separated pitch string (e.g., "A3,C4,E4") instead of separate note objects. This is absolutely crucial for polyphony and ensures correct midi playback and prevents truncation!
     
-    CRITICAL - EXHAUSTIVE DRUM KIT INSTRUMENT PARAMETERS:
-    - For EACH drum part under 'drumKitAdvice', you MUST provide both the legacy text fields ('kickVirtualInstrument', etc.) and the NEW structured object fields:
-      - 'kickVirtualInstrumentObj', 'snareVirtualInstrumentObj', 'hiHatVirtualInstrumentObj', 'clapVirtualInstrumentObj', and 'bassVirtualInstrumentObj'.
-      - Inside EACH virtual instrument object, you MUST provide 'name' (the synth/sampler name) and 'deepDive' which is an array of at least 6-10 specific, detailed parameters (e.g. Cutoff, Envelope Decay, Resonance, Drive, Tuning, Sample Start, Hold, Velocity Curve, etc.) with their values and precise explanations.
-      - Inside EACH FX plugin array (e.g. 'kickFXPlugins', 'snareFXPlugins', 'hiHatFXPlugins', 'clapFXPlugins', 'bassFXPlugins'), EACH plugin object MUST contain a 'deepDive' array containing at least 6-8 specific, real-world technical parameters (e.g. Threshold, Ratio, Attack, Release, Knee, Frequency, Gain, Wet/Dry, Saturation Drive, etc.) with precise values and explanations. DO NOT use empty arrays or leave deepDives out. This is a strict requirement to satisfy user demands for exhaustive parameters.
-
-    CRITICAL - DRUM INSTRUMENTS AND FX ADVICE in 'drumKitAdvice':
-    You MUST provide detailed and valid recommendations in the 'drumKitAdvice' object:
-    - 'hiHat': Specific tuning/muffling/style advice for the hi-hats.
-    - 'clap': Specific acoustic, layered, or performance-style advice for claps/rimshots/percussions (e.g., room acoustics, handclapping count, or synthetic layering).
-    - 'bass': Specific acoustic bass guitar tuning or synth bass/808 sub layering style advice (e.g., sidechain interaction with kick, glide settings, sub bass EQ cuts).
-    - 'kickVirtualInstrument': Recommend EXACTLY which virtual instrument / synth plugin to load for the Kick sound, accompanied by an exhaustive list of 6-10 parameter settings (e.g., Tune: 50Hz, Decay: 65%, Saturation: 20%, Drive: 15%, Cutoff: 120Hz).
-    - 'kickVirtualInstrumentObj': Object representing the kick instrument. Name: e.g. "SubLab" or "Serum". deepDive: at least 6-10 parameters with names, values, and explanations.
-    - 'kickFXPlugins': An array of FX plugins to add onto the Kick track to make it sound industry-grade. Ensure EACH plugin has a detailed 'deepDive' parameter array.
-      - If JSFX MODE IS ACTIVE, use JSFX from the database like "JS: Digital Drum Compressor", "JS: Saturation", "JS: Bad Buss Mojo Waveshaper", or "JS: Transient Controller" with exact settings.
-      - If JSFX MODE IS INACTIVE, use VSTs like "FabFilter Pro-C 2", "Decapitator", "rc-20 retro color", or "Devil-Loc" with exact settings.
-    - 'snareVirtualInstrument': Recommend which virtual instrument / sample-trigger to load for the Snare (e.g., "JS: Gaussian Noise Generator" or Cockos drum samplers in JSFX mode, or "Sitala", "Addictive Drums 2", or "Battery 4" in VST mode) with detailed parameters/envelope settings.
-    - 'snareVirtualInstrumentObj': Object representing the snare instrument.
-    - 'snareFXPlugins': An array of FX plugins to enhance the Snare (e.g., "JS: Dirt Squeeze Compressor" or "JS: Delay" in JSFX mode, or "Pro-Q 3", "Decapitator", or "Valhalla VintageVerb" in VST mode) with exact settings. Ensure EACH plugin has a detailed 'deepDive' parameter array.
-    - 'hiHatVirtualInstrument': Recommend which virtual instrument to use for the Hi-Hat (e.g. "JS: Gaussian Noise Generator" high-passed in JSFX mode, or "Sitala" / "Battery 4" in VST mode) with detailed parameters.
-    - 'hiHatVirtualInstrumentObj': Object representing the hi-hat instrument.
-    - 'hiHatFXPlugins': An array of FX plugins to enhance the Hi-Hat (e.g. "JS: Transient Controller" or "JS: Chorus" in JSFX mode, or "rc-20 retro color" wow/flutter & noise or "MicroShift" in VST mode) with exact settings. Ensure EACH plugin has a detailed 'deepDive' parameter array.
-    - 'clapVirtualInstrument': Recommend which virtual instrument / sample-trigger to load for the Clap (e.g., "JS: White Noise Generator" or native JSFX samplers in JSFX mode, or "Sitala", "Battery 4", or custom clap samples in VST mode) with detailed parameters.
-    - 'clapVirtualInstrumentObj': Object representing the clap instrument.
-    - 'clapFXPlugins': An array of FX plugins to enhance the Clap (e.g., "JS: Ozzifier Chorus", "JS: Delay" or "JS: Tremolo" in JSFX mode, or "Valhalla VintageVerb", "Soundtoys Decapitator", or "MicroShift" in VST mode) with exact settings. Ensure EACH plugin has a detailed 'deepDive' parameter array.
-    - 'bassVirtualInstrument': Recommend EXACTLY which virtual instrument / synth plugin to load for the Bass / 808 sound with detailed parameters (e.g., Glide, Distortion, Sub level, Filter envelope).
-      - If JSFX MODE IS ACTIVE, you MUST recommend a native JSFX instrument or synth like "JS: Tone Generator" (configured as a sub sine/triangle wave), or a native Cockos synth plugin with precise settings.
-      - If JSFX MODE IS INACTIVE, recommend top VSTs like "SubLab", "Spectrasonics Trilian", "Serum" (for 808 glides/sub bass), "Arturia Mini V", or "Trilogy" with exact preset details.
-    - 'bassVirtualInstrumentObj': Object representing the bass instrument.
-    - 'bassFXPlugins': An array of FX plugins to shape, saturate, compress, or sidechain the Bass/808. Ensure EACH plugin has a detailed 'deepDive' parameter array.
-      - If JSFX MODE IS ACTIVE, use JSFX from the database like "JS: Saturation", "JS: Compciter", "JS: Bass Manager/Booster", or "JS: Non-Linear Processor" with exact settings.
-      - If JSFX MODE IS INACTIVE, use VSTs like "FabFilter Pro-MB", "Decapitator", "Pultec EQP-1A", or "CamelCrusher" with exact settings.
+    CRITICAL - CONCISE DRUM KIT ADVICE SUMMARY in 'drumKitAdvice':
+    - Because every drum track (Kick, Snare/Clap, Hi-Hats, Percussion) AND 808/Sub Bass already has its full instrument/Sample Vault entry, full parameter 'deepDive', and full 'fxPlugins' chain inside the main 'instruments' array, keep 'drumKitAdvice' concise so it complements 'instruments' without exhausting tokens:
+      - Provide concise, practical tuning/muffling/sample-selection advice strings for 'kick', 'snare', 'toms', 'hiHat', 'clap', and 'bass'.
+      - Provide the legacy name strings ('kickVirtualInstrument', 'snareVirtualInstrument', 'hiHatVirtualInstrument', 'clapVirtualInstrument', 'bassVirtualInstrument') and keep 'Obj' / 'FXPlugins' summaries focused (2-4 key parameters per plugin) while placing your exhaustive VST & FX deepDives inside the main 'instruments' array.
 
     CRITICAL - HIGHLY CREATIVE & ENJOYABLE MIDI PATTERNS (ANTI-PLAIN SLOP):
     - You are strictly FORBIDDEN from generating simple, repetitive, or boring 2-note/4-note placeholders. 
@@ -1601,7 +1573,7 @@ function validateRecipeResponse(result: any) {
   if (!result || !result.recipes || !Array.isArray(result.recipes) || result.recipes.length === 0) {
     if (result && result.recipe) {
       result = { recipes: [result.recipe] };
-    } else if (result && result.drumPatterns) {
+    } else if (result && (result.drumPatterns || result.instruments || result.gangstaVox)) {
       result = { recipes: [result] };
     } else {
       throw new Error("No recipes returned in the generated output. The AI might have been interrupted or provided an incomplete response.");
@@ -1610,13 +1582,124 @@ function validateRecipeResponse(result: any) {
 
   if (result.recipes) {
     for (const recipe of result.recipes) {
-      if (!recipe.instruments || !Array.isArray(recipe.instruments) || recipe.instruments.length === 0) {
+      const hasInstruments = Array.isArray(recipe.instruments) && recipe.instruments.length > 0;
+      const hasVocalTracks = Boolean(recipe.gangstaVox?.vocalTracks && Array.isArray(recipe.gangstaVox.vocalTracks) && recipe.gangstaVox.vocalTracks.length > 0);
+      if (!hasInstruments && !hasVocalTracks) {
          throw new Error(`Recipe "${recipe.title || 'Untitled'}" was generated without any instruments or plugins. Please try again.`);
       }
     }
   }
   return result;
 }
+
+const generateRecipeWithFallback = async ({
+  ai,
+  parts,
+  config,
+  callerName,
+  isGangstaVox = false,
+  primaryModel = "gemini-3.1-pro-preview",
+  fallbackModel = "gemini-3.8-flash",
+}: {
+  ai: ReturnType<typeof getAI>;
+  parts: any[];
+  config: Record<string, any>;
+  callerName: string;
+  isGangstaVox?: boolean;
+  primaryModel?: string;
+  fallbackModel?: string;
+}): Promise<RecommendationResponse> => {
+  const safePartsSummary = parts.map((p: any) => {
+    if (p?.inlineData) return { inlineData: { mimeType: p.inlineData.mimeType, base64Chars: p.inlineData.data?.length || 0 } };
+    if (p?.fileData) return { fileData: p.fileData };
+    if (p?.text) return { textPreview: p.text.slice(0, 180) + (p.text.length > 180 ? `... (${p.text.length} chars)` : '') };
+    return p;
+  });
+
+  const runAttempt = async (modelName: string, attemptParts: any[]) => {
+    let response: any;
+    try {
+      response = await ai.models.generateContent({
+        model: modelName,
+        contents: { parts: attemptParts },
+        config: {
+          maxOutputTokens: 65536,
+          ...config,
+          responseMimeType: "application/json",
+        },
+      });
+    } catch (error: any) {
+      console.error(`Gemini API Error (${callerName} on ${modelName}):`, error);
+      throw new Error(`Gemini API Error: ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(safePartsSummary)}`);
+    }
+
+    const jsonStr = response?.text?.trim() || '{"recipes": []}';
+    const finishReason = response?.candidates?.[0]?.finishReason;
+    const truncated = finishReason === 'MAX_TOKENS' || isLikelyTruncatedJSON(jsonStr);
+
+    try {
+      let parsed = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
+      if (Array.isArray(parsed)) parsed = { recipes: parsed };
+      parsed = validateRecipeResponse(parsed);
+      if (isGangstaVox && parsed.recipes) {
+        parsed.recipes = parsed.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
+      }
+      return { parsed, truncated, finishReason, jsonStr, response };
+    } catch (parseOrValidationErr: any) {
+      return {
+        parsed: null,
+        error: parseOrValidationErr,
+        truncated,
+        finishReason,
+        jsonStr,
+        response,
+      };
+    }
+  };
+
+  const first = await runAttempt(primaryModel, parts);
+  if (first.parsed && !first.truncated) {
+    return first.parsed;
+  }
+
+  // If primary model truncated or dropped required fields (e.g. instruments cut off inside MAX_TOKENS),
+  // retry with compact guidance on fallbackModel (gemini-3.8-flash) before failing.
+  if (primaryModel !== fallbackModel && (!first.parsed || first.truncated)) {
+    const reason = first.error?.message || `finishReason=${first.finishReason || 'truncated'}`;
+    console.warn(`[${callerName}] Primary model "${primaryModel}" returned incomplete recipe (${reason}). Retrying with "${fallbackModel}"...`);
+
+    const compactHint = `\n\nCRITICAL OUTPUT COMPLETION DIRECTIVE: Your previous attempt was cut off before completing the JSON. You MUST emit complete, valid JSON containing the ENTIRE 'recipes[0]' object: 'instruments' (with all melodic + Sample Vault drum tracks, 'midiNotes', and 'fxPlugins'), 'busses', 'drumPatterns' (4 or 8 bars, steps 1-64 or 1-128), 'arrangement', and 'masterPlugins' FIRST. Keep 'deepDive' explanations concise (1 short sentence each) and keep 'drumKitAdvice' / 'songBreakdown' compact so the JSON completes cleanly without truncation.`;
+    const retryParts = parts.map((p, idx) =>
+      idx === parts.length - 1 && p?.text ? { ...p, text: p.text + compactHint } : p
+    );
+
+    try {
+      const second = await runAttempt(fallbackModel, retryParts);
+      if (second.parsed) {
+        return second.parsed;
+      }
+      // If fallback returned a parseable-with-repair result on first try and failed on second, still prefer valid parsed
+      const errToThrow = second.error || first.error;
+      const rawPreview = second.jsonStr || first.jsonStr || "empty";
+      const safety = second.response?.candidates?.[0]?.safetyRatings || first.response?.candidates?.[0]?.safetyRatings || "none";
+      console.error(`Detailed Error in ${callerName} (fallback ${fallbackModel}):`, errToThrow);
+      throw new Error(`Format error in ${callerName}. Details: ${errToThrow?.message || errToThrow}\nRaw: ${rawPreview.substring(0, 500)}\nSafety: ${JSON.stringify(safety)}`);
+    } catch (fallbackApiErr: any) {
+      if (first.parsed) {
+        console.warn(`[${callerName}] Fallback failed, returning repaired primary result:`, fallbackApiErr);
+        return first.parsed;
+      }
+      throw fallbackApiErr;
+    }
+  }
+
+  if (first.parsed) {
+    return first.parsed;
+  }
+  console.error(`Detailed Error in ${callerName}:`, first.error);
+  console.error("Safety/Blocked:", JSON.stringify(first.response?.candidates?.[0] || {}));
+  throw new Error(`Format error in ${callerName}. Details: ${first.error?.message || first.error}\nRaw: ${(first.jsonStr || 'empty').substring(0, 500)}\nSafety: ${JSON.stringify(first.response?.candidates?.[0]?.safetyRatings || "none")}`);
+};
 const getLanguageInstruction = (language: string) => {
   if (language === 'en') {
     return `
@@ -2012,54 +2095,10 @@ export const getUnifiedRecipeSchema = (isGangstaVoxMode: boolean = false) => {
     type: Type.OBJECT,
     properties: {
       title: { type: Type.STRING },
-      songBreakdown: {
-        type: Type.OBJECT,
-        description: "Exhaustive musical analysis and transcription breakdown of the target track.",
-        properties: {
-          canonicalSongInfo: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              artist: { type: Type.STRING },
-              year: { type: Type.STRING },
-              exactBpm: { type: Type.NUMBER },
-              keyScale: { type: Type.STRING },
-              timeSignature: { type: Type.STRING },
-              chordProgressionRoman: { type: Type.STRING },
-              primaryGenreVibe: { type: Type.STRING }
-            }
-          },
-          stemTranscriptions: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                stemName: { type: Type.STRING },
-                role: { type: Type.STRING },
-                soundSourceGoal: { type: Type.STRING },
-                transcriptionNotes: { type: Type.STRING },
-                sampleVaultMatch: { type: Type.STRING }
-              },
-              required: ["stemName", "role", "soundSourceGoal", "transcriptionNotes"]
-            }
-          },
-          arrangementMap: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                sectionName: { type: Type.STRING },
-                barDuration: { type: Type.NUMBER },
-                activeStems: { type: Type.ARRAY, items: { type: Type.STRING } },
-                keyAutomationNotes: { type: Type.STRING }
-              },
-              required: ["sectionName", "barDuration", "activeStems"]
-            }
-          }
-        }
-      },
       style: { type: Type.STRING },
       bpm: { type: Type.NUMBER },
+      recommendedScale: { type: Type.STRING },
+      chordProgression: { type: Type.STRING },
       description: { type: Type.STRING },
       artistTypes: { type: Type.ARRAY, items: { type: Type.STRING } },
       detectedSectionLengths: {
@@ -2074,9 +2113,183 @@ export const getUnifiedRecipeSchema = (isGangstaVoxMode: boolean = false) => {
         },
         required: ["intro", "verse", "hook", "bridge", "outro"]
       },
-      recommendedScale: { type: Type.STRING },
-      chordProgression: { type: Type.STRING },
+      instruments: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            plugin: { type: Type.STRING },
+            type: { type: Type.STRING },
+            sourceSoundGoal: { type: Type.STRING },
+            busSend: { type: Type.STRING },
+            loopGuide: { type: Type.STRING },
+            midiNotes: {
+              type: Type.OBJECT,
+              description: "MANDATORY. MIDI patterns for this instrument across different sections.",
+              properties: {
+                intro: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
+                verse: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
+                hook: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
+                bridge: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
+                outro: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } }
+              },
+              required: ["intro", "verse", "hook", "bridge", "outro"]
+            },
+            deepDive: {
+              type: Type.ARRAY,
+              description: "MANDATORY. Detail parameter name, value, and explanation.",
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
+                required: ["parameter", "value", "explanation"]
+              }
+            },
+            fxPlugins: {
+              type: Type.ARRAY,
+              description: "MANDATORY. Include at least 2-4 FX plugins per instrument to shape the sound.",
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  purpose: { type: Type.STRING },
+                  deepDive: {
+                    type: Type.ARRAY,
+                    description: "MANDATORY. Detail parameter name, value, and explanation.",
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
+                      required: ["parameter", "value", "explanation"]
+                    }
+                  },
+                  band: { type: Type.STRING },
+                  routing: { type: Type.STRING }
+                },
+                required: ["name", "purpose", "deepDive"]
+              }
+            },
+            multiBandDetails: {
+              type: Type.OBJECT,
+              properties: {
+                isEnabled: { type: Type.BOOLEAN },
+                bandCount: { type: Type.NUMBER, description: "Number of bands/track duplications needed" },
+                splitFrequencies: { type: Type.ARRAY, items: { type: Type.STRING }, description: "e.g., ['150Hz', '2.5kHz']" },
+                reasoning: { type: Type.STRING }
+              }
+            },
+            thdHeadspaceDb: {
+              type: Type.STRING,
+              description: "MANDATORY. Headspace THD setting in dB for this stem/track (e.g. '-18 dB THD (headspace: +6 dB clean peak headroom)')."
+            }
+          },
+          required: ["name", "plugin", "type", "sourceSoundGoal", "deepDive", "fxPlugins", "midiNotes"]
+        }
+      },
+      busses: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            tracksUsingBus: { type: Type.ARRAY, items: { type: Type.STRING } },
+            fxPlugins: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  purpose: { type: Type.STRING },
+                  deepDive: {
+                    type: Type.ARRAY,
+                    description: "Detail parameter name, value, and explanation.",
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
+                      required: ["parameter", "value", "explanation"]
+                    }
+                  },
+                  band: { type: Type.STRING },
+                  routing: { type: Type.STRING }
+                },
+                required: ["name", "purpose", "deepDive"]
+              }
+            },
+            multiBandDetails: {
+              type: Type.OBJECT,
+              properties: {
+                isEnabled: { type: Type.BOOLEAN },
+                bandCount: { type: Type.NUMBER, description: "Number of bands/track duplications needed" },
+                splitFrequencies: { type: Type.ARRAY, items: { type: Type.STRING }, description: "e.g., ['150Hz', '2.5kHz']" },
+                reasoning: { type: Type.STRING }
+              }
+            }
+          },
+          required: ["name", "tracksUsingBus", "fxPlugins"]
+        }
+      },
+      drumPatterns: {
+        type: Type.OBJECT,
+        description: "MANDATORY. Drum patterns for each section. Each pattern MUST be exactly 4 or 8 bars long (64 or 128 steps).",
+        properties: {
+          intro: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
+          verse: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
+          hook: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
+          bridge: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
+          outro: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } }
+        },
+        required: ["intro", "verse", "hook", "bridge", "outro"]
+      },
+      arrangement: {
+        type: Type.OBJECT,
+        description: "MANDATORY. Detailed arrangement notes for each section.",
+        properties: {
+          intro: { type: Type.STRING },
+          verse: { type: Type.STRING },
+          hook: { type: Type.STRING },
+          bridge: { type: Type.STRING },
+          outro: { type: Type.STRING }
+        },
+        required: ["intro", "verse", "hook", "bridge", "outro"]
+      },
+      masterPlugins: {
+        type: Type.ARRAY,
+        description: "MANDATORY. Plugins on the master track to finalize the mix.",
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            purpose: { type: Type.STRING },
+            deepDive: {
+              type: Type.ARRAY,
+              description: "Show real parameters on the plugin.",
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
+                required: ["parameter", "value", "explanation"]
+              }
+            }
+          },
+          required: ["name", "purpose", "deepDive"]
+        }
+      },
       mixingAdvice: { type: Type.STRING },
+      stemThdSettings: {
+        type: Type.OBJECT,
+        description: "MANDATORY. Headspace THD settings in dB for ALL stems separately (Vocals, 808/Bass, Kick, Snare, Hi-Hats, Melodic Instruments, Mix Bus).",
+        properties: {
+          vocals: { type: Type.STRING },
+          bass: { type: Type.STRING },
+          kick: { type: Type.STRING },
+          snare: { type: Type.STRING },
+          hiHat: { type: Type.STRING },
+          melodic: { type: Type.STRING },
+          mixBus: { type: Type.STRING }
+        }
+      },
       drumKitAdvice: {
         type: Type.OBJECT,
         properties: {
@@ -2309,180 +2522,50 @@ export const getUnifiedRecipeSchema = (isGangstaVoxMode: boolean = false) => {
         },
         required: ["kick", "snare", "toms", "hiHat"]
       },
-      instruments: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            name: { type: Type.STRING },
-            plugin: { type: Type.STRING },
-            type: { type: Type.STRING },
-            sourceSoundGoal: { type: Type.STRING },
-            busSend: { type: Type.STRING },
-            loopGuide: { type: Type.STRING },
-            midiNotes: {
+      songBreakdown: {
+        type: Type.OBJECT,
+        description: "Musical analysis and transcription breakdown of the target track.",
+        properties: {
+          canonicalSongInfo: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              artist: { type: Type.STRING },
+              year: { type: Type.STRING },
+              exactBpm: { type: Type.NUMBER },
+              keyScale: { type: Type.STRING },
+              timeSignature: { type: Type.STRING },
+              chordProgressionRoman: { type: Type.STRING },
+              primaryGenreVibe: { type: Type.STRING }
+            }
+          },
+          stemTranscriptions: {
+            type: Type.ARRAY,
+            items: {
               type: Type.OBJECT,
-              description: "MANDATORY. MIDI patterns for this instrument across different sections.",
               properties: {
-                intro: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
-                verse: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
-                hook: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
-                bridge: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } },
-                outro: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { pitch: { type: Type.STRING }, duration: { type: Type.STRING }, wait: { type: Type.STRING }, velocity: { type: Type.NUMBER } }, required: ["pitch", "duration", "wait", "velocity"] } }
+                stemName: { type: Type.STRING },
+                role: { type: Type.STRING },
+                soundSourceGoal: { type: Type.STRING },
+                transcriptionNotes: { type: Type.STRING },
+                sampleVaultMatch: { type: Type.STRING }
               },
-              required: ["intro", "verse", "hook", "bridge", "outro"]
-            },
-            deepDive: {
-              type: Type.ARRAY,
-              description: "MANDATORY.  (just however many it actually has). Detail parameter name, value, and explanation. Be exhaustive and DO NOT be lazy. ",
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
-                required: ["parameter", "value", "explanation"]
-              }
-            },
-            fxPlugins: {
-              type: Type.ARRAY,
-              description: "MANDATORY. You MUST include at least 2-4 FX plugins per instrument to drastically shape the sound.",
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  purpose: { type: Type.STRING },
-                  deepDive: {
-                    type: Type.ARRAY,
-                    description: "MANDATORY. . Detail parameter name, value, and explanation. Be exhaustive. ",
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
-                      required: ["parameter", "value", "explanation"]
-                    }
-                  },
-                  band: { type: Type.STRING },
-                  routing: { type: Type.STRING }
-                },
-                required: ["name", "purpose", "deepDive"]
-              }
-            },
-            multiBandDetails: {
+              required: ["stemName", "role", "soundSourceGoal", "transcriptionNotes"]
+            }
+          },
+          arrangementMap: {
+            type: Type.ARRAY,
+            items: {
               type: Type.OBJECT,
               properties: {
-                isEnabled: { type: Type.BOOLEAN },
-                bandCount: { type: Type.NUMBER, description: "Number of bands/track duplications needed" },
-                splitFrequencies: { type: Type.ARRAY, items: { type: Type.STRING }, description: "e.g., ['150Hz', '2.5kHz']" },
-                reasoning: { type: Type.STRING }
-              }
-            },
-            thdHeadspaceDb: {
-              type: Type.STRING,
-              description: "MANDATORY. Headspace THD setting in dB for this stem/track (e.g. '-18 dB THD (headspace: +6 dB clean peak headroom)'). Must give THD settings in dB for headspace for all stems separately."
+                sectionName: { type: Type.STRING },
+                barDuration: { type: Type.NUMBER },
+                activeStems: { type: Type.ARRAY, items: { type: Type.STRING } },
+                keyAutomationNotes: { type: Type.STRING }
+              },
+              required: ["sectionName", "barDuration", "activeStems"]
             }
-          },
-          required: ["name", "plugin", "type", "sourceSoundGoal", "deepDive", "fxPlugins", "midiNotes"]
-        }
-      },
-      stemThdSettings: {
-        type: Type.OBJECT,
-        description: "MANDATORY. Headspace THD settings in dB for ALL stems separately (Vocals, 808/Bass, Kick, Snare, Hi-Hats, Melodic Instruments, Mix Bus).",
-        properties: {
-          vocals: { type: Type.STRING },
-          bass: { type: Type.STRING },
-          kick: { type: Type.STRING },
-          snare: { type: Type.STRING },
-          hiHat: { type: Type.STRING },
-          melodic: { type: Type.STRING },
-          mixBus: { type: Type.STRING }
-        }
-      },
-      busses: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            name: { type: Type.STRING },
-            tracksUsingBus: { type: Type.ARRAY, items: { type: Type.STRING } },
-            fxPlugins: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  purpose: { type: Type.STRING },
-                  deepDive: {
-                    type: Type.ARRAY,
-                    description: ". Detail parameter name, value, and explanation. Be exhaustive. ",
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
-                      required: ["parameter", "value", "explanation"]
-                    }
-                  },
-                  band: { type: Type.STRING },
-                  routing: { type: Type.STRING }
-                },
-                required: ["name", "purpose", "deepDive"]
-              }
-            },
-            multiBandDetails: {
-              type: Type.OBJECT,
-              properties: {
-                isEnabled: { type: Type.BOOLEAN },
-                bandCount: { type: Type.NUMBER, description: "Number of bands/track duplications needed" },
-                splitFrequencies: { type: Type.ARRAY, items: { type: Type.STRING }, description: "e.g., ['150Hz', '2.5kHz']" },
-                reasoning: { type: Type.STRING }
-              }
-            }
-          },
-          required: ["name", "tracksUsingBus", "fxPlugins"]
-        }
-      },
-      drumPatterns: {
-        type: Type.OBJECT,
-        description: "MANDATORY. Drum patterns for each section. Each pattern MUST be exactly 4 or 8 bars long (64 or 128 steps).",
-        properties: {
-          intro: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
-          verse: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
-          hook: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
-          bridge: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } },
-          outro: { type: Type.OBJECT, properties: { kick: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, snare: { type: Type.OBJECT, properties: { isClap: { type: Type.BOOLEAN }, isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, hiHat: { type: Type.OBJECT, properties: { isDoubleTime: { type: Type.BOOLEAN }, steps: { type: Type.ARRAY, items: { type: Type.NUMBER }, description: "Steps 1-64 for 4 bars, 1-128 for 8 bars." }, velocities: { type: Type.ARRAY, items: { type: Type.NUMBER } } } }, velocityHumanized: { type: Type.BOOLEAN }, swing: { type: Type.OBJECT, properties: { kick: { type: Type.NUMBER }, snare: { type: Type.NUMBER }, hiHat: { type: Type.NUMBER } } } } }
-        },
-        required: ["intro", "verse", "hook", "bridge", "outro"]
-      },
-      arrangement: {
-        type: Type.OBJECT,
-        description: "MANDATORY. Detailed arrangement notes for each section.",
-        properties: {
-          intro: { type: Type.STRING },
-          verse: { type: Type.STRING },
-          hook: { type: Type.STRING },
-          bridge: { type: Type.STRING },
-          outro: { type: Type.STRING }
-        },
-        required: ["intro", "verse", "hook", "bridge", "outro"]
-      },
-            masterPlugins: {
-        type: Type.ARRAY,
-        description: "MANDATORY. Plugins on the master track to finalize the mix.",
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            name: { type: Type.STRING },
-            purpose: { type: Type.STRING },
-            deepDive: {
-              type: Type.ARRAY,
-              description: "Show EVERY parameter available on the plugin (just however many it actually has).    ",
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  parameter: { type: Type.STRING }, value: { type: Type.STRING }, explanation: { type: Type.STRING } },
-                required: ["parameter", "value", "explanation"]
-              }
-            }
-          },
-          required: ["name", "purpose", "deepDive"]
+          }
         }
       },
       isGangstaVox: { type: Type.BOOLEAN },
@@ -3286,7 +3369,7 @@ export const researchPluginParameters = async (plugin: VSTPlugin, language: stri
     return plugin;
   }
 };
-export const getSchemaInstruction = (isGangstaVoxMode: boolean = false) => `n\nCRITICAL: YOU MUST RETURN EXACTLY VALID JSON MATCHING THIS SCHEMA:n${JSON.stringify({ type: "OBJECT", properties: { recipes: { type: "ARRAY", items: getUnifiedRecipeSchema(isGangstaVoxMode), minItems: 1 } }, required: ["recipes"] }, null, 2)}`;
+export const getSchemaInstruction = (isGangstaVoxMode: boolean = false) => `\n\nCRITICAL: YOU MUST RETURN EXACTLY VALID JSON MATCHING THIS SCHEMA (follow key order starting with title, style, bpm, detectedSectionLengths, instruments, busses, drumPatterns, arrangement, masterPlugins):\n${JSON.stringify({ type: "OBJECT", properties: { recipes: { type: "ARRAY", items: getUnifiedRecipeSchema(isGangstaVoxMode), minItems: 1 } }, required: ["recipes"] })}`;
 
 export const buildStructuralBlueprint = (searchQuery: string, isExactDuplicate: boolean = false): StructuralBlueprint => {
   const isBetterOffAlone = searchQuery.toLowerCase().includes('better off alone');
@@ -3550,28 +3633,13 @@ export const getBeatRecommendations = async (plugins: VSTPlugin[], analogInstrum
     - Use 'swing' values (0-100) to add groove.
     ${ADVANCED_MIDI_PROMPT}
   `;
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.5-flash-lite',
-    contents: { parts: [{ text: prompt + getSchemaInstruction(isGangstaVox) }] },
-    config: {
-      customAction: 'recipe',
-      responseMimeType: "application/json"
-    }
+  return generateRecipeWithFallback({
+    ai,
+    parts: [{ text: prompt + getSchemaInstruction(isGangstaVox) }],
+    config: { customAction: 'recipe' },
+    callerName: 'getBeatRecommendations',
+    isGangstaVox,
   });
-  const jsonStr = response.text?.trim() || '{"recipes": []}';
-  try {
-    let result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
-    if (Array.isArray(result)) result = { recipes: result };
-    result = validateRecipeResponse(result);
-    if (isGangstaVox && result.recipes) {
-      result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
-    }
-    return result;
-  } catch (e: any) {
-    console.error("Detailed Error in getBeatRecommendations:", e);
-    console.error("Safety/Blocked:", JSON.stringify(response?.candidates?.[0] || {}));
-    throw new Error(`Format error in getBeatRecommendations. Details: ${e.message || e}nRaw: ${typeof jsonStr !== 'undefined' ? jsonStr.substring(0, 500) : "empty"}nSafety: ${JSON.stringify(response?.candidates?.[0]?.safetyRatings || "none")}`);
-  }
 };
 export const getCustomBeatRecommendations = async (plugins: VSTPlugin[], query: string, analogInstruments: Hardware[] = [], analogHardware: Hardware[] = [], drumKits: Hardware[] = [], excludeAnalog: boolean = false, dawType: string | null = null, starredPlugins: string[] = [], isGangstaVox: boolean = false, language: string = 'en', isMultiBandMode: boolean = false, bpm?: string, context?: string, isJsfxMode: boolean = false, installedJsfxPacks: string[] = [], xpandPresets?: XpandPreset[]): Promise<RecommendationResponse> => {
   const ai = getAI();
@@ -3742,30 +3810,13 @@ export const getCustomBeatRecommendations = async (plugins: VSTPlugin[], query: 
     ${ADVANCED_MIDI_PROMPT}
   `;
   const multiBandInstruction = getMultiBandInstruction(isMultiBandMode);
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.5-flash-lite',
-    contents: { parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }] },
-    config: {
-      customAction: 'type_beat_search',
-      responseMimeType: "application/json"
-    }
+  return generateRecipeWithFallback({
+    ai,
+    parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }],
+    config: { customAction: 'type_beat_search' },
+    callerName: 'getCustomBeatRecommendations',
+    isGangstaVox,
   });
-  const jsonStr = response.text?.trim() || '{"recipes": []}';
-  console.log("Gemini response text (Custom Beat Recommendations):", jsonStr);
-  let result;
-  try {
-    result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
-    if (Array.isArray(result)) result = { recipes: result };
-    result = validateRecipeResponse(result);
-  } catch (e: any) {
-    console.error("Detailed Error in getCustomBeatRecommendations:", e);
-    console.error("Safety/Blocked:", JSON.stringify(response?.candidates?.[0] || {}));
-    throw new Error(`Format error in getCustomBeatRecommendations. Details: ${e.message || e}nRaw: ${typeof jsonStr !== 'undefined' ? jsonStr.substring(0, 500) : "empty"}nSafety: ${JSON.stringify(response?.candidates?.[0]?.safetyRatings || "none")}`);
-  }
-  if (isGangstaVox && result.recipes) {
-    result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
-  }
-  return result;
 };
 export const getSongBeatRecommendations = async (plugins: VSTPlugin[], songQuery: string, analogInstruments: Hardware[] = [], analogHardware: Hardware[] = [], drumKits: Hardware[] = [], excludeAnalog: boolean = false, dawType: string | null = null, starredPlugins: string[] = [], isGangstaVox: boolean = false, language: string = 'en', isMultiBandMode: boolean = false, bpm?: string, context?: string, isJsfxMode: boolean = false, installedJsfxPacks: string[] = [], xpandPresets?: XpandPreset[], isExactDuplicate: boolean = false): Promise<RecommendationResponse> => {
   const blueprint = await generateStructuralBlueprint(songQuery, language, isExactDuplicate);
@@ -3969,30 +4020,13 @@ export const getSongBeatRecommendations = async (plugins: VSTPlugin[], songQuery
     ${ADVANCED_MIDI_PROMPT}
   `;
   const multiBandInstruction = getMultiBandInstruction(isMultiBandMode);
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.5-flash-lite',
-    contents: { parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }] },
-    config: {
-      customAction: 'song_search',
-      responseMimeType: "application/json"
-    }
+  return generateRecipeWithFallback({
+    ai,
+    parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }],
+    config: { customAction: 'song_search' },
+    callerName: 'getSongBeatRecommendations',
+    isGangstaVox,
   });
-  const jsonStr = response.text?.trim() || '{"recipes": []}';
-  console.log("Gemini response text (Song Beat Recommendations):", jsonStr);
-  let result;
-  try {
-    result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
-    if (Array.isArray(result)) result = { recipes: result };
-    result = validateRecipeResponse(result);
-  } catch (e: any) {
-    console.error("Detailed Error in getSongBeatRecommendations:", e);
-    console.error("Safety/Blocked:", JSON.stringify(response?.candidates?.[0] || {}));
-    throw new Error(`Format error in getSongBeatRecommendations. Details: ${e.message || e}nRaw: ${typeof jsonStr !== 'undefined' ? jsonStr.substring(0, 500) : "empty"}nSafety: ${JSON.stringify(response?.candidates?.[0]?.safetyRatings || "none")}`);
-  }
-  if (isGangstaVox && result.recipes) {
-    result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
-  }
-  return result;
 };
 export const generateVoiceover = async (text: string, bpm?: number | null): Promise<{ base64: string, mimeType: string }> => {
   const ai = getAI();
@@ -4365,13 +4399,13 @@ ${stemsSummaryText}
     You MUST provide the 'masterPlugins' array with deep dives for the master chain (EVERY available parameter per plugin, .
     You MUST provide 'drumPatterns' and 'arrangement'.
     CRITICAL DRUM PATTERN RULES:
-    - Since this is an extract recipe for a full song, you MUST provide 16-bar or 32-bar long MIDI patterns! Provide ALL instruments playing in the song!
+    - Provide dense, expressive 4-bar or 8-bar drum patterns in 'drumPatterns' for EVERY section (intro, verse, hook, bridge, outro) so our MIDI exporter tiles them cleanly to your exact 'detectedSectionLengths'!
     - 16 steps = 1 bar (4 beats). 32 steps = 1 bar (if double time).
-    - For 16 bars: Provide steps ranging from 1 to 256 (or 1-512 if double time).
-    - For 32 bars: Provide steps ranging from 1 to 512 (or 1-1024 if double time).
-    - Ensure the 'steps' array reflects a professional, genre-appropriate "bounce" across the ENTIRE 16 or 32 bars.
+    - For 4 bars: Provide steps ranging from 1 to 64 (or 1-128 if double time).
+    - For 8 bars: Provide steps ranging from 1 to 128 (or 1-256 if double time).
+    - Ensure the 'steps' array reflects a professional, genre-appropriate "bounce" across the section.
     - Use 'swing' values (0-100) to add groove.
-    - CRITICAL: Incorporate probabilistic velocity, micro-timing, articulation, and dynamic phrase lengths to move beyond robotic, quantized output toward a more "human" performance.
+    - CRITICAL: Incorporate varied velocities, micro-timing, articulation, and distinct section phrasing instead of robotic loops.
     - CRITICAL: Ensure rhythmic locking by synchronizing kick and bass patterns.
     ${EXTRACT_RECIPE_MIDI_PROMPT}
   `;
@@ -4448,51 +4482,21 @@ ${stemsSummaryText}
   }
   const multiBandInstruction = getMultiBandInstruction(isMultiBandMode);
   parts.push({ text: prompt + multiBandInstruction });
-  let response;
-  try {
-    response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: {
-        parts: parts
-      },
-      config: {
-        ...(geminiFileUri || audioBase64 || recreateFileUri || recreateBase64 || hasUploadedStems ? { customAction: 'audio_analysis_recipe' } : {}),
-        responseMimeType: "application/json",
-        safetySettings: [
-          { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
-          { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.OFF },
-          { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.OFF },
-          { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.OFF }
-        ]
-      }
-    });
-  } catch (error) {
-    console.error("Gemini API Error:", error);
-    const safePartsSummary = parts.map((p: any) => {
-      if (p?.inlineData) return { inlineData: { mimeType: p.inlineData.mimeType, base64Chars: p.inlineData.data?.length || 0 } };
-      if (p?.fileData) return { fileData: p.fileData };
-      if (p?.text) return { textPreview: p.text.slice(0, 180) + (p.text.length > 180 ? `... (${p.text.length} chars)` : '') };
-      return p;
-    });
-    throw new Error(`Gemini API Error: ${error instanceof Error ? error.message : String(error)}. Debug Info: parts=${JSON.stringify(safePartsSummary)}`);
-  }
-  const jsonStr = response.text?.trim() || '{"recipes": []}';
-  console.log("Gemini response text (Beat):", jsonStr);
-  let result;
-  try {
-    result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
-    if (Array.isArray(result)) result = { recipes: result };
-    result = validateRecipeResponse(result);
-  } catch (e: any) {
-    console.error("Detailed Error in getAudioBeatRecommendations:", e);
-    console.error("Safety/Blocked:", JSON.stringify(response?.candidates?.[0] || {}));
-    throw new Error(`Format error in getAudioBeatRecommendations. Details: ${e.message || e}nRaw: ${typeof jsonStr !== 'undefined' ? jsonStr.substring(0, 500) : "empty"}nSafety: ${JSON.stringify(response?.candidates?.[0]?.safetyRatings || "none")}`);
-  }
-  console.log("Parsed result (Beat):", result);
-  if (isGangstaVox && result.recipes) {
-    result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
-  }
-  return result;
+  return generateRecipeWithFallback({
+    ai,
+    parts,
+    config: {
+      ...(geminiFileUri || audioBase64 || recreateFileUri || recreateBase64 || hasUploadedStems ? { customAction: 'audio_analysis_recipe' } : {}),
+      safetySettings: [
+        { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold: HarmBlockThreshold.OFF },
+        { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.OFF }
+      ]
+    },
+    callerName: 'getAudioBeatRecommendations',
+    isGangstaVox,
+  });
 };
 export const getMixCritique = async (
   plugins: VSTPlugin[], 
@@ -5107,10 +5111,11 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
         let response;
         try {
           response = await ai.models.generateContent({
-             model: "gemini-3.5-flash-lite",
+             model: "gemini-3.1-pro-preview",
              contents: chunkParts,
              config: {
                customAction: 'stems_critique',
+               maxOutputTokens: 65536,
                tools: tools.length > 0 ? tools : undefined,
                responseMimeType: "application/json", responseSchema: chunkSchema, safetySettings: [
                  { category: "HARM_CATEGORY_HARASSMENT" as any, threshold: "BLOCK_NONE" as any },
@@ -5157,10 +5162,11 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
     let response;
     try {
       response = await ai.models.generateContent({
-        model: "gemini-3.5-flash-lite",
+        model: "gemini-3.1-pro-preview",
         contents: finalParts,
         config: {
           customAction: hasStems ? 'stems_critique' : 'critique',
+          maxOutputTokens: 65536,
           tools: tools.length > 0 ? tools : undefined,
           responseMimeType: "application/json",
           responseSchema: schema,
@@ -5213,7 +5219,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
 export const compareMixDelta = async (plugins: VSTPlugin[], originalAudioBase64: string | undefined, originalMimeType: string | undefined, processedAudioBase64: string, processedMimeType: string, recipeContext: string, isJsfxMode: boolean, installedJsfxPacks: string[]): Promise<{analysis: string, correctiveActions: any[]}> => {
   const ai = getAI();
   const { GoogleGenAI } = await import("@google/genai");
-  const model = "gemini-3.5-flash-lite";
+  const model = "gemini-3.1-pro-preview";
   const systemInstruction = `You are a world-class mastering engineer performing an A/B Mix Delta Analysis.nnYou will receive TWO audio files (if the platform supports it) or at least the processed audio, along with the recipe context that produced it.nnYour job is to:n1. Listen to the PROCESSED audio and identify any artifacts, distortion, over-compression, pumping, or phase issues.n2. Compare it to the original audio (if provided) to hear the delta.n3. Identify exactly which plugins/parameters in the recipe caused the issue (e.g. "The second compressor on the bass has the threshold too low and ratio too high, causing distortion").n4. Provide a detailed analysis and a corrective action plan.n\nCRITICAL: You MUST return EXACTLY valid JSON matching this schema:n${JSON.stringify({ type: "OBJECT", properties: { analysis: { type: "STRING" }, correctiveActions: { type: "ARRAY", items: { type: "OBJECT", properties: { targetStem: { type: "STRING" }, pluginName: { type: "STRING" }, paramChanges: { type: "ARRAY", items: { type: "OBJECT", properties: { paramName: { type: "STRING" }, newValue: { type: "NUMBER" }, reason: { type: "STRING" } } } } } } } }, required: ["analysis", "correctiveActions"] })}`; 
   const contents = [];
   if (originalAudioBase64 && originalMimeType) {
@@ -5492,7 +5498,7 @@ export const getLyricAnalysis = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+      model: "gemini-3.1-pro-preview",
       contents: [{ role: 'user', parts }],
       config: {
         customAction: 'critique',
@@ -5518,7 +5524,7 @@ export const getLyricAnalysis = async (
     };
   } catch (error: any) {
     if (error?.status === 503 || error?.message?.includes('high demand') || error?.status === 'INVALID_ARGUMENT' || error?.status === 400 || String(error).includes('503')) {
-      console.warn("gemini-3.5-flash-lite high demand or error, falling back to gemini-3.8-flash...");
+      console.warn("gemini-3.1-pro-preview high demand or error, falling back to gemini-3.8-flash...");
       try {
         const responseListFallback = await ai.models.generateContent({
           model: "gemini-3.8-flash",
@@ -5614,7 +5620,7 @@ export const getGangstaVoxRecipe = async (recipe: BeatRecipe | SavedRecipe, plug
   let response;
   try {
     response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+      model: "gemini-3.1-pro-preview",
       contents: prompt,
       config: {
         customAction: 'gangsta_vox',
@@ -5656,7 +5662,7 @@ export const replicateRecipeWithUserGear = async (recipe: SavedRecipe, myPlugins
   `;
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+      model: "gemini-3.1-pro-preview",
       contents: { parts: [{ text: prompt + "n\nCRITICAL: You MUST return EXACTLY valid JSON matching this schema:n" + JSON.stringify(getUnifiedRecipeSchema(recipe.isGangstaVox), null, 2) }] },
       config: {
         customAction: 'analog_save',
@@ -5837,7 +5843,7 @@ export const regenerateTrackingChain = async (
       required: ["trackingChain"]
     };
     const result = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
+      model: "gemini-3.1-pro-preview",
       contents: { parts: [{ text: prompt + "n\nCRITICAL: You MUST return a valid JSON object matching this schema exactly:n" + JSON.stringify(schema, null, 2) }] },
       config: {
         customAction: 'regenerate_tracking_chain',
@@ -6034,10 +6040,11 @@ For Lurssen Mastering Console, you MUST provide explicit settings for ALL availa
   };
 
   const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
+    model: "gemini-3.1-pro-preview",
     contents: parts,
     config: {
         systemInstruction: "You are an elite, Grammy-winning mastering engineer. You output only valid JSON. Do not use markdown blocks for JSON.",
+        maxOutputTokens: 65536,
         responseMimeType: 'application/json',
         responseSchema: schema as any,
         temperature: 0.2
@@ -6217,11 +6224,10 @@ CRITICAL: Return ONLY valid JSON strictly matching this schema:
 ${JSON.stringify(schemaObject)}
 `.trim();
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.5-flash-lite',
-    contents: { parts: [{ text: prompt }] },
+  return generateRecipeWithFallback({
+    ai,
+    parts: [{ text: prompt }],
     config: {
-      responseMimeType: 'application/json',
       safetySettings: [
         { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.OFF },
         { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.OFF },
@@ -6229,15 +6235,8 @@ ${JSON.stringify(schemaObject)}
         { category: HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold: HarmBlockThreshold.OFF },
       ],
     },
+    callerName: 'refinePitchNetExactRemake',
+    isGangstaVox: Boolean(params.isGangstaVox),
   });
-
-  const jsonStr = response.text?.trim() || '{"recipes": []}';
-  let result = postProcessResult(JSON.parse(sanitizeJSON(jsonStr)));
-  if (Array.isArray(result)) result = { recipes: result };
-  result = validateRecipeResponse(result);
-  if (params.isGangstaVox && result.recipes) {
-    result.recipes = result.recipes.map((r: any) => ({ ...r, isGangstaVox: true }));
-  }
-  return result;
 };
 
