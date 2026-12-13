@@ -6391,6 +6391,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
         setError("Gemini API key is invalid or unauthorized. Please verify GEMINI_API_KEY in Settings > Secrets.");
       } else if (lowerMsg.includes("exceeds") || lowerMsg.includes("token count") || lowerMsg.includes("context limit")) {
         setError("The uploaded stems and prompt exceeded the model context limit. Try shorter/fewer stems or ensure Gemini File API upload is enabled.");
+      } else if (lowerMsg.includes("high demand") || lowerMsg.includes("503") || lowerMsg.includes("overloaded") || lowerMsg.includes("resource_exhausted")) {
+        setError("The AI model is currently experiencing high demand. Please wait a few seconds and try again.");
+      } else if (errMsg && errMsg !== "Failed to analyze stems. Please try again.") {
+        setError(errMsg);
       } else {
         setError("Failed to analyze stems. Please try again.");
       }

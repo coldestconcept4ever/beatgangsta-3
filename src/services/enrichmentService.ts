@@ -7,7 +7,7 @@ export const enrichHardware = async (items: string[], turnstileToken: string | n
 
   try {
     const response = await generateContentViaBackend(
-      'gemini-3.1-pro-preview',
+      'gemini-3.5-flash-lite',
       `For the following list of musical instruments and hardware, identify the brand (vendor) and type (instrument or hardware) for each. Here is the list: ${items.join(', ')}\n\nCRITICAL: Return EXACTLY a JSON array of objects with 'name', 'vendor', and 'type' keys. 'type' must be 'instrument' or 'hardware'.`,
       {
         responseMimeType: 'application/json'

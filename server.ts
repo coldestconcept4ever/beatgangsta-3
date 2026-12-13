@@ -613,7 +613,7 @@ app.post("/api/test-schema", async (req, res) => {
     
     // We expect the payload to be EXACTLY the model contents config
     const response = await genAI.models.generateContent({
-      model: req.body.model || "gemini-2.0-flash",
+      model: req.body.model || "gemini-3.5-flash-lite",
       contents: req.body.contents,
       config: req.body.config
     });
@@ -674,7 +674,7 @@ Respond ONLY with valid JSON with this exact structure:
 }`;
 
     const response = await genAI.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-3.5-flash-lite",
       contents: prompt,
       config: {
         responseMimeType: "application/json"
@@ -902,7 +902,7 @@ app.post("/api/studio-copilot/chat", async (req, res) => {
     });
 
     const response = await genAI.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-3.5-flash-lite",
       contents: contents,
       config: {
         systemInstruction: contextPrompt,
@@ -5208,9 +5208,19 @@ if (process.env.NODE_ENV !== 'production') {
           delete finalConfig.customAction;
         }
 
-        const effectiveModel = model && !model.includes("gemini-2.5") && !model.includes("gemini-1.5") ? model : "gemini-2.0-flash";
+        const isDeprecatedModel =
+          !model ||
+          model.includes("gemini-2.5") ||
+          model.includes("gemini-2.0") ||
+          model.includes("gemini-1.5") ||
+          model.includes("gemini-3.1-pro") ||
+          model === "gemini-pro";
+        const effectiveModel = isDeprecatedModel ? "gemini-3.5-flash-lite" : model;
 
-        const fallbackModels = [effectiveModel, "gemini-2.0-flash", "gemini-2.0-flash"].filter((m, i, arr) => arr.indexOf(m) === i);
+        const isTtsModel = effectiveModel.includes("-tts");
+        const fallbackModels = isTtsModel
+          ? [effectiveModel, "gemini-3.8-flash-tts"].filter((m, i, arr) => arr.indexOf(m) === i)
+          : [effectiveModel, "gemini-3.8-flash", "gemini-4-hydrogen"].filter((m, i, arr) => arr.indexOf(m) === i);
 
         let response: any = null;
         let lastError: any = null;
@@ -6113,7 +6123,7 @@ Provide a JSON response with this exact structure:
 Respond with RAW JSON ONLY. No markdown, no backticks.`;
 
     const aiRes = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-3.5-flash-lite",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         responseMimeType: "application/json"
@@ -6200,7 +6210,7 @@ Respond with a JSON array of objects with this EXACT format for each item in the
 Respond with RAW JSON ONLY. No markdown, no backticks.`;
 
     const aiRes = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-3.5-flash-lite",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         responseMimeType: "application/json"
