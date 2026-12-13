@@ -36,6 +36,7 @@ import { getVendorSpecificParameters, normalizeParameterName } from "../utils/pl
 import { sanitizeJSON } from "../utils/jsonUtils";
 import { applySafeParameterMappingToCritique, applySafeParameterMappingToChain } from "../utils/safeParameterMapper";
 import { DEFAULT_OWNED_XPAND_PRESETS } from "../data/xpandPresets";
+import { ensureRealVaultSamples, getSampleVaultPromptExamples, getSampleVaultPromptManifest } from "../utils/sampleVaultSanitizer";
 
 const getMultiBandInstruction = (isMultiBandMode: boolean) => {
   return isMultiBandMode ? `
@@ -944,16 +945,23 @@ const SUBLAB_SPEC_PROMPT = `
     STRICTLY FORBIDDEN: Using percentage (%) for SubLab mixer sliders, or inventing physical chassis knobs, hardware tube bias controls, or non-existent controls that do not exist on the SubLab software GUI.
 `;
 
-const SAMPLE_VAULT_DRUM_DIRECTIVE = `
+const getSampleVaultDrumDirective = (targetKey?: string): string => {
+  const examples = getSampleVaultPromptExamples();
+  const manifest = getSampleVaultPromptManifest(undefined, targetKey);
+  return `
     CRITICAL - SAMPLE VAULT ONE-SHOT DRUM SELECTION DIRECTIVE:
     - ALL drum parts (Kick, Snare, Hi-Hats, Clap, Percussion, Open Hat) MUST be included in the main 'instruments' array at the top of the recipe, alongside Lead, Keys, and Pad tracks.
-    - Instead of synth VST instruments or drum machines (like Electribe or Xpand!2) or hats using VST synths, ALL drum parts (except Sub Bass/808) MUST use one-shot samples matched directly from the user's Sample Vault manifest.
-    - Set the 'plugin' field for each drum track to "Sample Vault: [Matched Sample Name]" (e.g., "Sample Vault: Murda K Kick", "Sample Vault: Snap 005 Lex Clap", "Sample Vault: 2DGTZ LOG DRUM 6", "Sample Vault: Hat 001 Crisp").
+    - Instead of synth VST instruments or drum machines (like Electribe or Xpand!2) or hats using VST synths, ALL drum parts (except Sub Bass/808) MUST use one-shot samples matched STRICTLY from the USER SAMPLE VAULT MANIFEST provided below.
+    - Set the 'plugin' field for each drum track to "Sample Vault: [Exact Sample Name From Manifest]" (for example: ${examples}).
+    - STRICT ANTI-HALLUCINATION RULE: You MUST ONLY choose exact sample names that explicitly appear verbatim inside the USER SAMPLE VAULT MANIFEST below. NEVER invent, combine, or guess placeholder sample names (e.g. never invent names like "Brass Open Hat & Perc 01" or generic kit names not listed in the manifest). If a requested role does not have an exact named sub-folder match, pick the closest real sample from the manifest (e.g. from Percussion, Closed Hi-Hats, Open Hi-Hats, Snares, Claps, or Kicks).
     - Provide a full 'deepDive' array for sample envelope and sampler shaping (Sample Pitch, Start Offset, Velocity Curve, Attack, Decay).
     - Provide a full 'fxPlugins' array for each drum track containing exact mixing and enhancement plugins (EQ, Compression, Saturation, Transient Shaper) with detailed parameter deepDives.
     - Provide full 4-bar or 8-bar MIDI patterns in 'midiNotes' for each drum track in the 'instruments' array so users can drag-and-drop their drum stems directly into their DAW!
     - Sub Bass / 808 remains an instrument track in 'instruments' using SubLab or Serum with accurate SubLab GUI parameter settings.
-`;
+
+    ${manifest}
+  `;
+};
 
 const EXTRACT_RECIPE_MIDI_PROMPT = `
     CRITICAL - EXTRACT RECIPE & FULL ARRANGEMENT MIDI:
@@ -1525,6 +1533,7 @@ function postProcessResult(result: any) {
   const processRecipe = (recipe: any) => {
     if (recipe) {
       sanitizeAndEnrichRecipe(recipe);
+      ensureRealVaultSamples(recipe);
     }
     if (recipe && recipe.instruments && Array.isArray(recipe.instruments)) {
       console.log(`=== AI MIDI SELF-INSPECTION: "${recipe.title || 'Recipe'}" ===`);
@@ -1717,7 +1726,7 @@ export const validateApiKey = async (key: string): Promise<{valid: boolean, mess
       return { valid: false, message: "Please enter an API key." };
     }
     const payload = {
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: "hi",
       userApiKey: cleanKey
     };
@@ -1847,7 +1856,7 @@ export const regeneratePlugin = async (
     required: ["name", "purpose", "deepDive"]
   };
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: { parts: [{ text: prompt + "n\nCRITICAL: You MUST return EXACTLY valid JSON matching this schema:n" + JSON.stringify(schemaObj, null, 2) }] },
     config: {
       customAction: 'regenerate_plugin',
@@ -1884,7 +1893,7 @@ export const categorizeAndCompareLibraries = async (senderPlugins: VSTPlugin[], 
     For each category, list the plugins the Sender has that I AM MISSING (similar names don't count as missing).
   `;
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: { parts: [{ text: prompt }] },
     config: {
       customAction: 'compare_libraries',
@@ -2925,7 +2934,7 @@ export const enrichPluginLibrary = async (
     `;
     try {
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash", // Use older flash preview for reliable enrichment as requested to save costs
+        model: "gemini-2.0-flash", // Use older flash preview for reliable enrichment as requested to save costs
         contents: { parts: [{ text: prompt }] },
         config: {
           customAction: 'enrich_library',
@@ -3179,7 +3188,7 @@ export const verifyAndCorrectPlugin = async (
     }
   `;
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: { parts: [{ text: prompt }] },
     config: {
       customAction: 'verify_plugin',
@@ -3240,7 +3249,7 @@ export const researchPluginParameters = async (plugin: VSTPlugin, language: stri
     ${getLanguageInstruction(language)}
   `;
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: { parts: [{ text: prompt }] },
     config: {
       customAction: 'research_plugin',
@@ -3505,7 +3514,7 @@ export const getBeatRecommendations = async (plugins: VSTPlugin[], analogInstrum
     ${ATR102_SPEC_PROMPT}
     ${THD_HEADSPACE_DIRECTIVE}
     ${SUBLAB_SPEC_PROMPT}
-    ${SAMPLE_VAULT_DRUM_DIRECTIVE}
+    ${getSampleVaultDrumDirective()}
     ${additionalContextStr ? 'Strictly adhere to the user specified context, genres, and musical instructions above.' : 'Focus on modern sub-genres: Melodic Trap, Dark Drill, High-Energy Rage.'}
     Identify 2-3 mainstream or commonly known artists who would typically use this specific beat type (e.g., "Lil Wayne type", "Travis Scott type").
     Include a recommended BPM, 'recommendedScale', and 'chordProgression'.
@@ -3542,7 +3551,7 @@ export const getBeatRecommendations = async (plugins: VSTPlugin[], analogInstrum
     ${ADVANCED_MIDI_PROMPT}
   `;
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemini-2.0-flash',
     contents: { parts: [{ text: prompt + getSchemaInstruction(isGangstaVox) }] },
     config: {
       customAction: 'recipe',
@@ -3696,7 +3705,7 @@ export const getCustomBeatRecommendations = async (plugins: VSTPlugin[], query: 
     ${getLanguageInstruction(language)}
     ${THD_HEADSPACE_DIRECTIVE}
     ${SUBLAB_SPEC_PROMPT}
-    ${SAMPLE_VAULT_DRUM_DIRECTIVE}
+    ${getSampleVaultDrumDirective()}
     Ensure the recipe captures the signature sound, bounce, and atmospheric elements associated with ${query}.
     Identify 2-3 mainstream or commonly known artists who would typically use this specific beat type.
     Include a recommended BPM, 'recommendedScale', and 'chordProgression' that fits the vibe.
@@ -3734,7 +3743,7 @@ export const getCustomBeatRecommendations = async (plugins: VSTPlugin[], query: 
   `;
   const multiBandInstruction = getMultiBandInstruction(isMultiBandMode);
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemini-2.0-flash',
     contents: { parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }] },
     config: {
       customAction: 'type_beat_search',
@@ -3890,13 +3899,13 @@ export const getSongBeatRecommendations = async (plugins: VSTPlugin[], songQuery
           - Open Hi-Hat: Prominent upbeat open hat on steps 3, 7, 11, 15 (offbeats).
           - Snare / Clap: Heavy snappy clap on steps 5 and 13 (beats 2 and 4).
           - Hi-Hats: Fast 16th running closed hats.
-        * Drum Instrument Stems: All drum tracks in 'instruments' MUST use Sample Vault one-shots ("Sample Vault: 909 Punch Kick", "Sample Vault: Trance Offbeat Open Hat", "Sample Vault: Snap 005 Lex Clap")!
+        * Drum Instrument Stems: All drum tracks in 'instruments' MUST use exact real Sample Vault one-shots verbatim from the USER SAMPLE VAULT MANIFEST below (e.g., ${getSampleVaultPromptExamples()})!
 
       - FOR ANY OTHER TARGET TRACK:
         * Detect the real, released studio BPM, Key Signature, Chord Progression, Lead Melody notes, Bassline, and Drum Grooves.
         * Transcribe the iconic hook melody note-for-note into 'midiNotes'.
         * Provide full genre-accurate 'drumPatterns' (e.g. 4-on-the-floor for Eurodance/EDM, boom-bap for 90s hip-hop, half-time for trap).
-        * All drum parts (Kick, Snare, Hi-Hats, Clap, Percussion) MUST use Sample Vault one-shots ("Sample Vault: [Matched Sample Name]") and appear in the main 'instruments' array!
+        * All drum parts (Kick, Snare, Hi-Hats, Clap, Percussion) MUST use exact real Sample Vault one-shots verbatim from the USER SAMPLE VAULT MANIFEST below ("Sample Vault: [Exact Name From Manifest]") and appear in the main 'instruments' array!
     ` : `
       Analyze my VST plugin list and suggest 1 high-level, extremely detailed "Beat Recipe" that recreates the production style, bounce, and sonic atmosphere of the song "${songQuery}".
     `}
@@ -3920,7 +3929,7 @@ export const getSongBeatRecommendations = async (plugins: VSTPlugin[], songQuery
     ${GLOBAL_PARAMETER_STRICTNESS_PROMPT}
     ${THD_HEADSPACE_DIRECTIVE}
     ${SUBLAB_SPEC_PROMPT}
-    ${SAMPLE_VAULT_DRUM_DIRECTIVE}
+    ${getSampleVaultDrumDirective()}
     FOLLOW THIS STRUCTURAL BLUEPRINT:
     ${JSON.stringify(blueprint)}
     Ensure the recipe captures the signature sound, instrumentation, and mixing techniques of that specific song, while strictly adhering to the structural blueprint provided above.
@@ -3961,7 +3970,7 @@ export const getSongBeatRecommendations = async (plugins: VSTPlugin[], songQuery
   `;
   const multiBandInstruction = getMultiBandInstruction(isMultiBandMode);
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemini-2.0-flash',
     contents: { parts: [{ text: prompt + multiBandInstruction + getSchemaInstruction(isGangstaVox) }] },
     config: {
       customAction: 'song_search',
@@ -4025,7 +4034,7 @@ export const analyzeInstrumental = async (audioBase64: string | null, mimeType: 
   }
 
   const data = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: [{ parts: [{ text: prompt }, audioPart] }],
     config: {
       customAction: 'analyze_instrumental' }
@@ -4317,7 +4326,7 @@ ${stemsSummaryText}
     ${GLOBAL_PARAMETER_STRICTNESS_PROMPT}
     ${THD_HEADSPACE_DIRECTIVE}
     ${isJsfxMode ? '' : SUBLAB_SPEC_PROMPT}
-    ${SAMPLE_VAULT_DRUM_DIRECTIVE}
+    ${getSampleVaultDrumDirective(fullMidiConfig?.requestedKey)}
     ${isTargetOnly ? "The user's project/vocal track is provided as audio. Analyze this track to detect its BPM, Key, vocal pocket, and section arrangement, and generate full-song MIDI stems and sound design recipes to completely replace the original beat." : (audioUrl ? `The main audio file is available at this URL: ${audioUrl}. Please fetch and analyze it.` : "The main audio file is provided as inline data.")}
     ${isDoubleAudio ? "\nThere is a second audio file attached. This is the target 'Recreate For' track. Analyze both and adapt the first song's elements (such as chords, leads, sub-bass, 808s, arpeggios, and drums) to match the second track's BPM and Key perfectly." : ""}
     Ensure the recipe captures the signature sound, instrumentation, and mixing techniques heard in the audio.
@@ -4442,7 +4451,7 @@ ${stemsSummaryText}
   let response;
   try {
     response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: {
         parts: parts
       },
@@ -5098,7 +5107,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
         let response;
         try {
           response = await ai.models.generateContent({
-             model: "gemini-2.5-flash",
+             model: "gemini-2.0-flash",
              contents: chunkParts,
              config: {
                customAction: 'stems_critique',
@@ -5148,7 +5157,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
     let response;
     try {
       response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: "gemini-2.0-flash",
         contents: finalParts,
         config: {
           customAction: hasStems ? 'stems_critique' : 'critique',
@@ -5204,7 +5213,7 @@ CRITICAL DIRECTIVE ON MIX CRITIQUE DEPTH, VARIETY, & ZERO-BOILERPLATE:
 export const compareMixDelta = async (plugins: VSTPlugin[], originalAudioBase64: string | undefined, originalMimeType: string | undefined, processedAudioBase64: string, processedMimeType: string, recipeContext: string, isJsfxMode: boolean, installedJsfxPacks: string[]): Promise<{analysis: string, correctiveActions: any[]}> => {
   const ai = getAI();
   const { GoogleGenAI } = await import("@google/genai");
-  const model = "gemini-2.5-flash";
+  const model = "gemini-2.0-flash";
   const systemInstruction = `You are a world-class mastering engineer performing an A/B Mix Delta Analysis.nnYou will receive TWO audio files (if the platform supports it) or at least the processed audio, along with the recipe context that produced it.nnYour job is to:n1. Listen to the PROCESSED audio and identify any artifacts, distortion, over-compression, pumping, or phase issues.n2. Compare it to the original audio (if provided) to hear the delta.n3. Identify exactly which plugins/parameters in the recipe caused the issue (e.g. "The second compressor on the bass has the threshold too low and ratio too high, causing distortion").n4. Provide a detailed analysis and a corrective action plan.n\nCRITICAL: You MUST return EXACTLY valid JSON matching this schema:n${JSON.stringify({ type: "OBJECT", properties: { analysis: { type: "STRING" }, correctiveActions: { type: "ARRAY", items: { type: "OBJECT", properties: { targetStem: { type: "STRING" }, pluginName: { type: "STRING" }, paramChanges: { type: "ARRAY", items: { type: "OBJECT", properties: { paramName: { type: "STRING" }, newValue: { type: "NUMBER" }, reason: { type: "STRING" } } } } } } } }, required: ["analysis", "correctiveActions"] })}`; 
   const contents = [];
   if (originalAudioBase64 && originalMimeType) {
@@ -5300,7 +5309,7 @@ ${getLanguageInstruction(language)}
   let response;
   try {
     response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents,
       config: {
         customAction: 'critique',
@@ -5483,7 +5492,7 @@ export const getLyricAnalysis = async (
 
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: [{ role: 'user', parts }],
       config: {
         customAction: 'critique',
@@ -5509,10 +5518,10 @@ export const getLyricAnalysis = async (
     };
   } catch (error: any) {
     if (error?.status === 503 || error?.message?.includes('high demand') || error?.status === 'INVALID_ARGUMENT' || error?.status === 400 || String(error).includes('503')) {
-      console.warn("gemini-2.5-flash high demand or error, falling back to gemini-2.5-flash...");
+      console.warn("gemini-2.0-flash high demand or error, falling back to gemini-2.0-flash...");
       try {
         const responseListFallback = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-2.0-flash",
           contents: [{ role: 'user', parts }],
           config: {
             customAction: 'critique',
@@ -5536,10 +5545,10 @@ export const getLyricAnalysis = async (
           syncedLyrics: parsed.syncedLyrics || []
         };
       } catch (fallbackError: any) {
-        console.warn("Fallback gemini-2.5-flash also failed, trying gemini-2.5-flash again...");
+        console.warn("Fallback gemini-2.0-flash also failed, trying gemini-2.0-flash again...");
         try {
           const responseListFallback2 = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-2.0-flash",
             contents: [{ role: 'user', parts }],
             config: {
               customAction: 'critique',
@@ -5605,7 +5614,7 @@ export const getGangstaVoxRecipe = async (recipe: BeatRecipe | SavedRecipe, plug
   let response;
   try {
     response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: prompt,
       config: {
         customAction: 'gangsta_vox',
@@ -5647,7 +5656,7 @@ export const replicateRecipeWithUserGear = async (recipe: SavedRecipe, myPlugins
   `;
   try {
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: { parts: [{ text: prompt + "n\nCRITICAL: You MUST return EXACTLY valid JSON matching this schema:n" + JSON.stringify(getUnifiedRecipeSchema(recipe.isGangstaVox), null, 2) }] },
       config: {
         customAction: 'analog_save',
@@ -5828,7 +5837,7 @@ export const regenerateTrackingChain = async (
       required: ["trackingChain"]
     };
     const result = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: { parts: [{ text: prompt + "n\nCRITICAL: You MUST return a valid JSON object matching this schema exactly:n" + JSON.stringify(schema, null, 2) }] },
       config: {
         customAction: 'regenerate_tracking_chain',
@@ -6025,7 +6034,7 @@ For Lurssen Mastering Console, you MUST provide explicit settings for ALL availa
   };
 
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-2.0-flash",
     contents: parts,
     config: {
         systemInstruction: "You are an elite, Grammy-winning mastering engineer. You output only valid JSON. Do not use markdown blocks for JSON.",
@@ -6196,6 +6205,7 @@ YOUR EXACT TASKS:
 ${nonJsfxDiktat}
 ${jsfxDiktat}
 ${starredPriorityDiktat}
+${params.isGangstaVox ? '' : getSampleVaultDrumDirective(params.requestedKey || params.detectedKey)}
 USER GEAR RACK (Only recommend plugins from this list):
 ${pluginListStr}
 ${analogStr}
@@ -6208,7 +6218,7 @@ ${JSON.stringify(schemaObject)}
 `.trim();
 
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model: 'gemini-2.0-flash',
     contents: { parts: [{ text: prompt }] },
     config: {
       responseMimeType: 'application/json',

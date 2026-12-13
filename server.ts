@@ -613,7 +613,7 @@ app.post("/api/test-schema", async (req, res) => {
     
     // We expect the payload to be EXACTLY the model contents config
     const response = await genAI.models.generateContent({
-      model: req.body.model || "gemini-2.5-flash",
+      model: req.body.model || "gemini-2.0-flash",
       contents: req.body.contents,
       config: req.body.config
     });
@@ -674,7 +674,7 @@ Respond ONLY with valid JSON with this exact structure:
 }`;
 
     const response = await genAI.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: prompt,
       config: {
         responseMimeType: "application/json"
@@ -902,7 +902,7 @@ app.post("/api/studio-copilot/chat", async (req, res) => {
     });
 
     const response = await genAI.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: contents,
       config: {
         systemInstruction: contextPrompt,
@@ -5208,9 +5208,9 @@ if (process.env.NODE_ENV !== 'production') {
           delete finalConfig.customAction;
         }
 
-        const effectiveModel = model && !model.includes("gemini-2.5") && !model.includes("gemini-1.5") ? model : "gemini-2.5-flash";
+        const effectiveModel = model && !model.includes("gemini-2.5") && !model.includes("gemini-1.5") ? model : "gemini-2.0-flash";
 
-        const fallbackModels = [effectiveModel, "gemini-2.5-flash", "gemini-2.5-flash"].filter((m, i, arr) => arr.indexOf(m) === i);
+        const fallbackModels = [effectiveModel, "gemini-2.0-flash", "gemini-2.0-flash"].filter((m, i, arr) => arr.indexOf(m) === i);
 
         let response: any = null;
         let lastError: any = null;
@@ -6113,7 +6113,7 @@ Provide a JSON response with this exact structure:
 Respond with RAW JSON ONLY. No markdown, no backticks.`;
 
     const aiRes = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         responseMimeType: "application/json"
@@ -6200,7 +6200,7 @@ Respond with a JSON array of objects with this EXACT format for each item in the
 Respond with RAW JSON ONLY. No markdown, no backticks.`;
 
     const aiRes = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-2.0-flash",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         responseMimeType: "application/json"

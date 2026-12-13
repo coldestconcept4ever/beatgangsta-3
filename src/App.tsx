@@ -22,6 +22,7 @@ import { DEFAULT_OWNED_XPAND_PRESETS, XPAND_CATEGORIES, XpandPreset } from './da
 import { alignSongLengthToEvenGrid, normalizeEvenSectionLengths } from './utils/songGridMath';
 import { runPitchNetExactRemakePipeline } from './utils/exactRemakePipeline';
 import { shouldUsePitchNetRemakePipeline } from './utils/exactRemakeHelpers';
+import { getSampleVaultPromptExamples } from './utils/sampleVaultSanitizer';
 import { signInWithFirebasePopupOnly, syncFirebaseSessionWithServer, logout as firebaseLogout } from './lib/firebaseAuth';
 
 import { AvianField } from './components/RavenField';
@@ -5582,7 +5583,7 @@ Search Query: "${searchQuery.trim()}"
 Category Filter: ${searchCategoryFilter.toUpperCase()}
 Mode: ${modeText}
 Replication Level: ${dupText}
-Vault Sample Matching: Match exact drum one-shot names from the user's Sample Vault manifest (e.g. Murda K, Snap 005 Lex, 2DGTZ LOG DRUM 6, Kick 004 Blam) for pad assignment.
+Vault Sample Matching: Match exact drum one-shot names strictly from the user's Sample Vault manifest (e.g., ${getSampleVaultPromptExamples()}) for pad assignment. Never invent placeholder sample names.
 MIDI Export: Include downloadable formatted MIDI ZIPs with section bar lengths.`;
 
       finalGenerationContext = (finalGenerationContext ? finalGenerationContext + "\n\n" : "") + searchDirectives;

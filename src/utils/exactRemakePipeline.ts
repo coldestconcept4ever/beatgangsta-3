@@ -27,6 +27,7 @@ import {
 import { alignSongLengthToEvenGrid, normalizeEvenSectionLengths } from './songGridMath';
 import { decodeAudioFileCrossPlatform } from './mobileAudio';
 import { PitchNetCompactStemPayload, refinePitchNetExactRemake } from '../services/geminiService';
+import { ensureRealVaultSamples } from './sampleVaultSanitizer';
 
 export interface UploadedStemItem {
   id: string;
@@ -655,6 +656,8 @@ export async function runPitchNetExactRemakePipeline(
       isJsfxMode: input.isJsfxMode,
     });
   }
+
+  finalRecipe = ensureRealVaultSamples(finalRecipe);
 
   // Suppress unused import warning on helper
   void mapUserStemLabelToRepairType;
