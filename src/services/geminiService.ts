@@ -1076,24 +1076,24 @@ MANDATORY SPOTLIGHT OVERRIDE RULES (NO MATTER WHAT MODE IS USED):
 
 export const THD_HEADSPACE_DIRECTIVE = `
 ================================================================================
-⚡ CRITICAL MANDATORY REQUIREMENT: ALWAYS GIVE THD SETTINGS IN dB FOR HEADSPACE FOR ALL STEMS SEPARATELY ⚡
+⚡ CRITICAL MANDATORY REQUIREMENT: ALWAYS GIVE THD SETTINGS IN dB & FEATURE BX_CONSOLE SSL 9000 J ⚡
 ================================================================================
-You MUST ALWAYS calculate and provide explicit THD (Total Harmonic Distortion) settings in dB for headspace for EVERY SINGLE STEM SEPARATELY.
-Never omit this or use generic words. Every instrument stem, drum part stem, vocal stem, and bus MUST contain its designated 'thdHeadspaceDb' (and in 'stemThdSettings'):
+You MUST ALWAYS calculate and provide explicit THD (Total Harmonic Distortion) settings in dB (with -30 dB as the maximum limit) for EVERY SINGLE STEM SEPARATELY, featuring **Brainworx - bx_console SSL 9000 J** as the primary console & saturation plugin on all tracks and busses.
+Every instrument stem, drum part stem, vocal stem, and bus MUST contain its designated 'thdHeadspaceDb' (and in 'stemThdSettings'):
 
-Specific THD Headspace in dB calibration guidelines:
-- **Lead Vocals Stem**: e.g. "-18 dB THD (headspace: +6 dB clean peak headroom for Neve 1073 Class-A saturation drive)"
-- **808 / Sub Bass Stem**: e.g. "-12 dB THD (controlled 2nd & 3rd harmonic saturation, -3 dB peak headspace for low-end translation)"
-- **Kick Drum Stem**: e.g. "-16 dB THD (punchy transient clarity, +5 dB transient crest headspace without clipping)"
-- **Snare / Clap Stem**: e.g. "-14 dB THD (crack and bite saturation, +4 dB peak headroom)"
-- **Hi-Hats / Cymbals Stem**: e.g. "-24 dB THD (ultra-clean, pristine high-end air, zero intermodulation distortion, +8 dB headspace)"
-- **Melodic Loops / Keys / Guitars Stem**: e.g. "-18 dB THD (warm console glue, +5 dB dynamic headspace)"
-- **Drum Bus (Parallel Distressor)**: e.g. "-10 dB THD (aggressive parallel squash, blended at 35% wet into +6 dB master headroom)"
-- **Mix Bus / Master**: e.g. "-20 dB THD (subtle analog warmth, transparent glue with +4 dB headroom before final ceiling)"
+Specific THD Headspace in dB calibration guidelines (Max -30 dB limit):
+- **Lead Vocals Stem**: e.g. "-18 dB THD (Brainworx bx_console SSL 9000 J, headroom: +6 dB clean peak headroom)"
+- **808 / Sub Bass Stem**: e.g. "-22 dB THD (Brainworx bx_console SSL 9000 J, controlled 2nd & 3rd harmonic saturation)"
+- **Kick Drum Stem**: e.g. "-16 dB THD (Brainworx bx_console SSL 9000 J, transient clarity, +5 dB transient crest headroom)"
+- **Snare / Clap Stem**: e.g. "-20 dB THD (Brainworx bx_console SSL 9000 J, crack and bite saturation, +4 dB peak headroom)"
+- **Hi-Hats / Cymbals Stem**: e.g. "-28 dB THD (Brainworx bx_console SSL 9000 J, pristine high-end air, +8 dB headspace)"
+- **Melodic Loops / Keys / Guitars Stem**: e.g. "-24 dB THD (Brainworx bx_console SSL 9000 J, warm console glue, +5 dB dynamic headspace)"
+- **Drum Bus**: e.g. "-25 dB THD (Brainworx bx_console SSL 9000 J, VCA punch and dynamic glue)"
+- **Mix Bus / Master**: e.g. "-30 dB THD (Brainworx bx_console SSL 9000 J max limit, subtle analog warmth & ceiling control)"
 
 In the JSON response:
 1. Include 'thdHeadspaceDb' on EVERY item in 'instruments' and 'busses'.
-2. Include 'stemThdSettings' at the root of the recipe mapping every stem name to its exact THD in dB and headspace explanation!
+2. Include 'stemThdSettings' at the root of the recipe mapping every stem name to its exact THD in dB (max -30 dB) and Brainworx bx_console SSL 9000 J saturation details!
 ================================================================================
 `;
 
@@ -1209,13 +1209,13 @@ export const sanitizeAndEnrichRecipe = (recipe: BeatRecipe): BeatRecipe => {
   
   if (!recipe.stemThdSettings) {
     recipe.stemThdSettings = {
-      "Vocals": "-18 dB THD (headspace: +6 dB clean peak headroom for Neve 1073 saturation)",
-      "808 / Bass": "-12 dB THD (controlled 2nd & 3rd harmonic saturation, -3 dB peak headspace)",
-      "Kick": "-16 dB THD (punchy transient clarity, +5 dB transient crest headspace)",
-      "Snare / Clap": "-14 dB THD (crack and bite saturation, +4 dB peak headroom)",
-      "Hi-Hats / Cymbals": "-24 dB THD (ultra-clean, pristine high-end air, +8 dB headspace)",
-      "Melodic Instruments": "-18 dB THD (warm console glue, +5 dB dynamic headspace)",
-      "Mix Bus / Master": "-20 dB THD (subtle analog warmth, +4 dB headroom before final ceiling)"
+      "Vocals": "-18 dB THD (Brainworx bx_console SSL 9000 J, headroom: +6 dB clean peak headroom)",
+      "808 / Bass": "-22 dB THD (Brainworx bx_console SSL 9000 J, controlled 2nd & 3rd harmonic saturation)",
+      "Kick": "-16 dB THD (Brainworx bx_console SSL 9000 J, transient clarity, +5 dB transient crest headroom)",
+      "Snare / Clap": "-20 dB THD (Brainworx bx_console SSL 9000 J, crack and bite saturation, +4 dB peak headroom)",
+      "Hi-Hats / Cymbals": "-28 dB THD (Brainworx bx_console SSL 9000 J, pristine high-end air, +8 dB headspace)",
+      "Melodic Instruments": "-24 dB THD (Brainworx bx_console SSL 9000 J, warm console glue, +5 dB dynamic headspace)",
+      "Mix Bus / Master": "-30 dB THD (Brainworx bx_console SSL 9000 J max limit, subtle analog warmth & ceiling control)"
     };
   }
 
@@ -1223,12 +1223,12 @@ export const sanitizeAndEnrichRecipe = (recipe: BeatRecipe): BeatRecipe => {
     recipe.instruments.forEach(inst => {
       if (!inst.thdHeadspaceDb) {
         const lower = inst.name.toLowerCase();
-        if (lower.includes('vocal')) inst.thdHeadspaceDb = "-18 dB THD (headspace: +6 dB clean peak headroom)";
-        else if (lower.includes('808') || lower.includes('bass') || lower.includes('sub')) inst.thdHeadspaceDb = "-12 dB THD (controlled harmonic saturation, -3 dB headspace)";
-        else if (lower.includes('kick')) inst.thdHeadspaceDb = "-16 dB THD (transient clarity, +5 dB headspace)";
-        else if (lower.includes('snare') || lower.includes('clap')) inst.thdHeadspaceDb = "-14 dB THD (crack & punch, +4 dB headspace)";
-        else if (lower.includes('hat') || lower.includes('cymbal')) inst.thdHeadspaceDb = "-24 dB THD (pristine air, +8 dB headspace)";
-        else inst.thdHeadspaceDb = "-18 dB THD (analog warmth, +5 dB dynamic headspace)";
+        if (lower.includes('vocal')) inst.thdHeadspaceDb = "-18 dB THD (Brainworx bx_console SSL 9000 J, headroom: +6 dB clean peak)";
+        else if (lower.includes('808') || lower.includes('bass') || lower.includes('sub')) inst.thdHeadspaceDb = "-22 dB THD (Brainworx bx_console SSL 9000 J, controlled harmonic saturation)";
+        else if (lower.includes('kick')) inst.thdHeadspaceDb = "-16 dB THD (Brainworx bx_console SSL 9000 J, transient clarity, +5 dB crest)";
+        else if (lower.includes('snare') || lower.includes('clap')) inst.thdHeadspaceDb = "-20 dB THD (Brainworx bx_console SSL 9000 J, crack & bite)";
+        else if (lower.includes('hat') || lower.includes('cymbal')) inst.thdHeadspaceDb = "-28 dB THD (Brainworx bx_console SSL 9000 J, pristine air)";
+        else inst.thdHeadspaceDb = "-24 dB THD (Brainworx bx_console SSL 9000 J, warm console glue)";
       }
     });
   }
@@ -1236,7 +1236,7 @@ export const sanitizeAndEnrichRecipe = (recipe: BeatRecipe): BeatRecipe => {
   if (Array.isArray(recipe.busses)) {
     recipe.busses.forEach(bus => {
       if (!bus.thdHeadspaceDb) {
-        bus.thdHeadspaceDb = "-16 dB THD (dynamic glue headroom: +4 dB)";
+        bus.thdHeadspaceDb = "-30 dB THD (Brainworx bx_console SSL 9000 J max limit, dynamic glue headroom: +4 dB)";
       }
     });
   }
@@ -1244,7 +1244,7 @@ export const sanitizeAndEnrichRecipe = (recipe: BeatRecipe): BeatRecipe => {
   if (recipe.gangstaVox?.vocalTracks && Array.isArray(recipe.gangstaVox.vocalTracks)) {
     recipe.gangstaVox.vocalTracks.forEach(vt => {
       if (!vt.thdHeadspaceDb) {
-        vt.thdHeadspaceDb = "-18 dB THD (headspace: +6 dB clean peak headroom for Neve 1073 saturation)";
+        vt.thdHeadspaceDb = "-18 dB THD (Brainworx bx_console SSL 9000 J, headroom: +6 dB clean peak headroom)";
       }
     });
   }

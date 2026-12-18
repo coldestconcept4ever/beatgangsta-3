@@ -1305,8 +1305,23 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
+      // Quietly keep the persistent backend vault share endpoint in sync when real user samples are loaded
+      if (samples !== DEFAULT_COSMOS_FACTORY_SAMPLES && samples.length > DEFAULT_COSMOS_FACTORY_SAMPLES.length) {
+        const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
+        const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
+        fetch('/api/vault/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userEmail,
+            folderId: driveFolderId,
+            vaultSamples: samples,
+            gearRack: activeGearRackPlugins
+          })
+        }).catch(err => console.warn('Vault auto-sync warning:', err));
+      }
     }
-  }, [samples]);
+  }, [samples, detectedFolderId, currentUser?.email, user?.email]);
 
   // Auto-generate initial kit match when samples load
   useEffect(() => {
@@ -2476,9 +2491,9 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
     const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
     const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
 
-    // Background sync 100% of all sample items & gear rack VSTs to server memory
+    let syncedOk = false;
     try {
-      fetch('/api/vault/sync', {
+      const res = await fetch('/api/vault/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2487,8 +2502,11 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
           vaultSamples: samples,
           gearRack: activeGearRackPlugins
         })
-      }).catch(err => console.warn('Vault server sync warning:', err));
-    } catch {}
+      });
+      syncedOk = res.ok;
+    } catch (err) {
+      console.warn('Vault server sync warning:', err);
+    }
 
     // Group sample names by category so the AI receives exact real file names in chat
     const catGroup: Record<string, string[]> = {};
@@ -2502,14 +2520,19 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
       `* ${cat.toUpperCase()} (${list.length}): ${list.slice(0, 15).join(', ')}${list.length > 15 ? ` (+${list.length - 15} more)` : ''}`
     );
 
+    const shareOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ais-dev-v3wy5n2jfm35yxvcf4kbkv-135148607567.us-west1.run.app';
     const driverLink = [
-      `https://beatgangsta.app/vault/share?user=${encodeURIComponent(userEmail)}&folder=${driveFolderId}&count=${samples.length}&gear=${activeGearRackPlugins.length}`,
+      `${shareOrigin}/api/vault/share?user=${encodeURIComponent(userEmail)}&folder=${driveFolderId}&count=${samples.length}&gear=${activeGearRackPlugins.length}&format=text&limit=3000`,
       `[VAULT_SAMPLE_MANIFEST]:`,
       ...manifestLines
     ].join('\n');
 
     navigator.clipboard.writeText(driverLink);
-    setSuccessNotice(`Copied Studio Access Link + Sample Manifest to clipboard! 100% of Vault & Gear Rack synced to backend.`);
+    if (syncedOk) {
+      setSuccessNotice(`Synced & saved ${samples.length} samples to backend! Copied working Studio Access Link + Manifest.`);
+    } else {
+      setErrorMessage(`Copied manifest to clipboard, but backend sync failed. Retry when connected.`);
+    }
   };
 
   const handleToggleFavorite = (sampleId: string) => {

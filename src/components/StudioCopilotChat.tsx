@@ -127,7 +127,7 @@ export const StudioCopilotChat: React.FC<StudioCopilotChatProps> = ({
       }));
 
       // Detect pasted studio driver link or vault URL
-      const isDriverLink = /beatgangsta\.app\/vault|vault\/share|drive\.google\.com\/drive\/folders|user=/i.test(text);
+      const isDriverLink = /beatgangsta\.app\/vault|vault\/share|api\/vault\/share|drive\.google\.com\/drive\/folders|user=/i.test(text);
 
       // Auto-synced context payload
       const payload = {

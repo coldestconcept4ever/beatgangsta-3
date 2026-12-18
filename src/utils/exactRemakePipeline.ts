@@ -196,7 +196,15 @@ function buildLocalPitchNetRecipe(params: {
         { parameter: 'Attack Envelope', value: isBass ? '4ms' : isKeys ? '12ms' : '8ms', explanation: 'Transient alignment matching extracted audio' },
         { parameter: 'Unison / Width', value: '3 Voices (Wide)', explanation: 'Immersive stereo presence' },
       ],
-      fxPlugins: [
+       fxPlugins: [
+        {
+          name: 'Brainworx - bx_console SSL 9000 J',
+          purpose: 'Console VCA Saturation & THD',
+          deepDive: [
+            { parameter: 'THD Drive', value: isBass ? '-22 dB' : '-18 dB', explanation: 'Class-A analog harmonic saturation (Max -30 dB)' },
+            { parameter: 'VCA Comp', value: '2:1 Ratio', explanation: 'Musical console glue' },
+          ],
+        },
         {
           name: eqPlugin,
           purpose: 'Surgical Pocket Shaping',
@@ -217,15 +225,6 @@ function buildLocalPitchNetRecipe(params: {
           ],
         },
         {
-          name: satPlugin,
-          purpose: 'Harmonic Warmth & Saturation',
-          deepDive: [
-            { parameter: 'Drive', value: '3.2dB', explanation: 'Rich analog harmonic saturation' },
-            { parameter: 'Warmth', value: 'Tube Model B', explanation: 'Lush low-mid density' },
-            { parameter: 'Mix', value: '24%', explanation: 'Parallel analog blend' },
-          ],
-        },
-        {
           name: spacePlugin,
           purpose: 'Stereo Depth & Ambient Space',
           deepDive: [
@@ -235,6 +234,7 @@ function buildLocalPitchNetRecipe(params: {
           ],
         },
       ],
+      thdHeadspaceDb: isBass ? '-22 dB THD (Brainworx bx_console SSL 9000 J, controlled harmonic saturation)' : '-18 dB THD (Brainworx bx_console SSL 9000 J, headroom: +6 dB clean peak)',
       midiNotes: distributePitchNetNotesAcrossSections(item.result.notes, sectionLengths),
     });
   }

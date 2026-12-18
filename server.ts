@@ -703,33 +703,179 @@ Respond ONLY with valid JSON with this exact structure:
   }
 });
 
-// User Studio Vault In-Memory Sync Store
-const userVaultMemoryStore: Record<string, {
+// User Studio Vault Disk-Backed Sync Store (survives server restarts)
+interface StoredVaultEntry {
   userEmail: string;
   folderId?: string;
   samples: any[];
   gearRack: any[];
   updatedAt: number;
-}> = {};
+}
+
+const VAULT_CACHE_FILE = path.join(process.cwd(), "vault_sync_cache.json");
+const userVaultMemoryStore: Record<string, StoredVaultEntry> = {};
+
+function sanitizeVaultSample(s: any) {
+  return {
+    id: s?.id,
+    name: typeof s?.name === 'string' ? s.name : '',
+    category: s?.category || 'percs',
+    exactType: s?.exactType,
+    detectedKey: s?.detectedKey,
+    fundamentalHz: s?.fundamentalHz,
+    punchFrequencyHz: s?.punchFrequencyHz,
+    attackMs: s?.attackMs,
+    decayMs: s?.decayMs,
+    peakDb: s?.peakDb,
+    durationSeconds: s?.durationSeconds,
+    tags: Array.isArray(s?.tags) ? s.tags.slice(0, 12) : undefined,
+    isFavorite: Boolean(s?.isFavorite),
+  };
+}
+
+function sanitizeVaultGear(p: any) {
+  if (typeof p === 'string') return { name: p };
+  return {
+    vendor: p?.vendor,
+    name: p?.name,
+    type: p?.type,
+  };
+}
+
+function loadVaultCacheFromDisk() {
+  try {
+    if (fs.existsSync(VAULT_CACHE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(VAULT_CACHE_FILE, "utf8"));
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v && typeof v === 'object') {
+            userVaultMemoryStore[k.toLowerCase()] = v as StoredVaultEntry;
+          }
+        }
+        console.log(`[VAULT SYNC] Loaded ${Object.keys(userVaultMemoryStore).length} cached vault(s) from disk.`);
+      }
+    }
+  } catch (e) {
+    console.warn("[VAULT SYNC] Failed to load vault cache from disk:", e);
+  }
+}
+
+function saveVaultCacheToDisk() {
+  try {
+    const tmpPath = `${VAULT_CACHE_FILE}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(userVaultMemoryStore));
+    fs.renameSync(tmpPath, VAULT_CACHE_FILE);
+  } catch (e) {
+    console.error("[VAULT SYNC] Failed to persist vault cache to disk:", e);
+  }
+}
+
+loadVaultCacheFromDisk();
 
 app.post("/api/vault/sync", async (req, res) => {
   try {
     const { userEmail, folderId, vaultSamples = [], gearRack = [] } = req.body;
-    if (!userEmail) return res.status(400).json({ error: "userEmail is required" });
+    if (!userEmail || typeof userEmail !== 'string') {
+      return res.status(400).json({ error: "userEmail is required" });
+    }
 
-    userVaultMemoryStore[userEmail.toLowerCase()] = {
-      userEmail,
-      folderId,
-      samples: vaultSamples,
-      gearRack,
+    const emailKey = userEmail.trim().toLowerCase();
+    const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map(sanitizeVaultSample).filter(s => s.name) : [];
+    const cleanGear = Array.isArray(gearRack) ? gearRack.map(sanitizeVaultGear).filter(g => g.name) : [];
+
+    userVaultMemoryStore[emailKey] = {
+      userEmail: userEmail.trim(),
+      folderId: typeof folderId === 'string' ? folderId.trim() : undefined,
+      samples: cleanSamples,
+      gearRack: cleanGear,
       updatedAt: Date.now()
     };
 
-    console.log(`[VAULT SYNC] Synced ${vaultSamples.length} samples and ${gearRack.length} gear plugins for ${userEmail}`);
+    saveVaultCacheToDisk();
+
+    console.log(`[VAULT SYNC] Synced & persisted ${cleanSamples.length} samples and ${cleanGear.length} gear plugins for ${userEmail}`);
     return res.json({ 
       success: true, 
-      syncedSamples: vaultSamples.length, 
-      syncedGear: gearRack.length 
+      syncedSamples: cleanSamples.length, 
+      syncedGear: cleanGear.length,
+      updatedAt: userVaultMemoryStore[emailKey].updatedAt,
+      sharePath: `/api/vault/share?user=${encodeURIComponent(userEmail.trim())}${folderId ? `&folder=${encodeURIComponent(String(folderId).trim())}` : ''}`
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/vault/share", (req, res) => {
+  try {
+    const rawUser = Array.isArray(req.query.user) ? req.query.user[0] : req.query.user;
+    const rawCategory = Array.isArray(req.query.category) ? req.query.category[0] : req.query.category;
+    const rawQuery = Array.isArray(req.query.q) ? req.query.q[0] : req.query.q;
+    const rawFormat = Array.isArray(req.query.format) ? req.query.format[0] : req.query.format;
+    const rawLimit = Array.isArray(req.query.limit) ? req.query.limit[0] : req.query.limit;
+
+    const emailKey = typeof rawUser === 'string' && rawUser.trim()
+      ? rawUser.trim().toLowerCase()
+      : 'coldestconcept@gmail.com';
+
+    const cached = userVaultMemoryStore[emailKey];
+    if (!cached) {
+      return res.status(404).json({
+        error: "No synced vault found for this user yet.",
+        hint: "Open the Sample Vault in BeatGangsta and click 'Copy Studio Access Link' (or wait for auto-sync) to persist your catalog."
+      });
+    }
+
+    const catFilter = typeof rawCategory === 'string' && rawCategory.trim() ? rawCategory.trim().toLowerCase() : '';
+    const qFilter = typeof rawQuery === 'string' && rawQuery.trim() ? rawQuery.trim().toLowerCase() : '';
+    const limitNum = Math.min(3000, Math.max(1, parseInt(String(rawLimit || '500'), 10) || 500));
+
+    let filteredSamples = cached.samples;
+    if (catFilter && catFilter !== 'all') {
+      filteredSamples = filteredSamples.filter(s => String(s.category || '').toLowerCase() === catFilter);
+    }
+    if (qFilter) {
+      filteredSamples = filteredSamples.filter(s =>
+        `${s.name || ''} ${s.exactType || ''} ${s.detectedKey || ''} ${(s.tags || []).join(' ')}`.toLowerCase().includes(qFilter)
+      );
+    }
+
+    const categoryCounts: Record<string, number> = {};
+    for (const s of cached.samples) {
+      const c = String(s.category || 'percs').toLowerCase();
+      categoryCounts[c] = (categoryCounts[c] || 0) + 1;
+    }
+
+    if (String(rawFormat || '').toLowerCase() === 'text') {
+      const lines: string[] = [
+        `BeatGangsta Sample Vault Manifest`,
+        `User: ${cached.userEmail}`,
+        `Drive Folder ID: ${cached.folderId || 'N/A'}`,
+        `Total Samples: ${cached.samples.length} | Total Gear Plugins: ${cached.gearRack.length}`,
+        `Last Synced: ${new Date(cached.updatedAt).toISOString()}`,
+        ``,
+        `Category Counts: ${Object.entries(categoryCounts).map(([c, n]) => `${c.toUpperCase()} (${n})`).join(', ')}`,
+        ``,
+        `Samples (showing ${Math.min(filteredSamples.length, limitNum)} of ${filteredSamples.length}):`,
+      ];
+      filteredSamples.slice(0, limitNum).forEach((s, i) => {
+        lines.push(`${i + 1}. [${String(s.category || '').toUpperCase()}] ${s.name}${s.detectedKey ? ` | Key: ${s.detectedKey}` : ''}${s.punchFrequencyHz ? ` | Punch: ${s.punchFrequencyHz}Hz` : ''}${s.decayMs ? ` | Decay: ${s.decayMs}ms` : ''}`);
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.send(lines.join('\n'));
+    }
+
+    return res.json({
+      userEmail: cached.userEmail,
+      folderId: cached.folderId,
+      updatedAt: cached.updatedAt,
+      updatedAtIso: new Date(cached.updatedAt).toISOString(),
+      totalSamples: cached.samples.length,
+      totalGear: cached.gearRack.length,
+      categoryCounts,
+      returnedSamples: Math.min(filteredSamples.length, limitNum),
+      samples: filteredSamples.slice(0, limitNum),
+      gearRack: cached.gearRack,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -763,7 +909,7 @@ app.post("/api/studio-copilot/chat", async (req, res) => {
     const effectiveGear = gearRack.length > 0 ? gearRack : (cachedVault?.gearRack || []);
     const effectiveSamples = vaultSamples.length > 0 ? vaultSamples : (cachedVault?.samples || []);
 
-    const isLinkDetected = hasDriverLink || /beatgangsta\.app\/vault|vault\/share|drive\.google\.com\/drive\/folders|user=/i.test(message);
+    const isLinkDetected = hasDriverLink || /beatgangsta\.app\/vault|vault\/share|api\/vault\/share|drive\.google\.com\/drive\/folders|user=/i.test(message);
 
     const { GoogleGenAI } = await import("@google/genai");
     const genAI = new GoogleGenAI({
@@ -6355,6 +6501,22 @@ app.get("/api/stems/onnx-job/:id/stem/:stemKey", (req, res) => {
 app.delete("/api/stems/onnx-job/:id", (req, res) => {
   cancelAndDeleteOnnxStemJob(req.params.id);
   res.json({ ok: true });
+});
+
+app.get(["/api/download-midi/:filename", "/api/download-zip/:filename"], (req, res) => {
+  const rawFilename = Array.isArray(req.params.filename) ? req.params.filename[0] : req.params.filename;
+  const filename = String(rawFilename || '').replace(/[^a-zA-Z0-9_\-\.]/g, '');
+  const filePath = path.join(__dirname, 'public', 'assets', 'aistudio', filename);
+  if (fs.existsSync(filePath)) {
+    const isZip = filename.toLowerCase().endsWith('.zip');
+    res.download(filePath, filename, {
+      headers: {
+        'Content-Type': isZip ? 'application/zip' : 'audio/midi'
+      }
+    });
+  } else {
+    res.status(404).send("File not found");
+  }
 });
 
 // Catch-all for undefined API routes
