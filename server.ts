@@ -327,6 +327,19 @@ async function initDb() {
           last_seen DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS vault_shares (
+          email_key TEXT PRIMARY KEY,
+          user_email TEXT NOT NULL,
+          folder_id TEXT,
+          samples_json TEXT NOT NULL,
+          gear_json TEXT NOT NULL,
+          sample_count INTEGER NOT NULL DEFAULT 0,
+          gear_count INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )
+      `);
       
       // Migration: Add gmail column if it doesn't exist
       try {
@@ -761,12 +774,88 @@ function loadVaultCacheFromDisk() {
 }
 
 function saveVaultCacheToDisk() {
+  if (process.env.VERCEL) return; // Vercel filesystem is read-only; Turso handles persistence
   try {
     const tmpPath = `${VAULT_CACHE_FILE}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(userVaultMemoryStore));
     fs.renameSync(tmpPath, VAULT_CACHE_FILE);
   } catch (e) {
-    console.error("[VAULT SYNC] Failed to persist vault cache to disk:", e);
+    console.warn("[VAULT SYNC] Failed to persist vault cache to disk:", e);
+  }
+}
+
+async function ensureVaultSharesTable() {
+  const client = getDb();
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS vault_shares (
+      email_key TEXT PRIMARY KEY,
+      user_email TEXT NOT NULL,
+      folder_id TEXT,
+      samples_json TEXT NOT NULL,
+      gear_json TEXT NOT NULL,
+      sample_count INTEGER NOT NULL DEFAULT 0,
+      gear_count INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    )
+  `);
+  return client;
+}
+
+async function saveVaultToDb(emailKey: string, entry: StoredVaultEntry): Promise<boolean> {
+  try {
+    const client = await ensureVaultSharesTable();
+    await client.execute({
+      sql: `
+        INSERT INTO vault_shares (email_key, user_email, folder_id, samples_json, gear_json, sample_count, gear_count, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email_key) DO UPDATE SET
+          user_email = excluded.user_email,
+          folder_id = excluded.folder_id,
+          samples_json = excluded.samples_json,
+          gear_json = excluded.gear_json,
+          sample_count = excluded.sample_count,
+          gear_count = excluded.gear_count,
+          updated_at = excluded.updated_at
+      `,
+      args: [
+        emailKey,
+        entry.userEmail,
+        entry.folderId || null,
+        JSON.stringify(entry.samples),
+        JSON.stringify(entry.gearRack),
+        entry.samples.length,
+        entry.gearRack.length,
+        entry.updatedAt
+      ]
+    });
+    return true;
+  } catch (e) {
+    console.warn("[VAULT SYNC] Turso DB write skipped/failed:", e);
+    return false;
+  }
+}
+
+async function loadVaultFromDb(emailKey: string): Promise<StoredVaultEntry | null> {
+  try {
+    const client = await ensureVaultSharesTable();
+    const res = await client.execute({
+      sql: `SELECT user_email, folder_id, samples_json, gear_json, updated_at FROM vault_shares WHERE email_key = ? LIMIT 1`,
+      args: [emailKey]
+    });
+    const row: any = res.rows?.[0];
+    if (!row) return null;
+    const entry: StoredVaultEntry = {
+      userEmail: String(row.user_email || emailKey),
+      folderId: row.folder_id ? String(row.folder_id) : undefined,
+      samples: JSON.parse(String(row.samples_json || '[]')),
+      gearRack: JSON.parse(String(row.gear_json || '[]')),
+      updatedAt: Number(row.updated_at || Date.now()),
+    };
+    userVaultMemoryStore[emailKey] = entry;
+    return entry;
+  } catch (e) {
+    console.warn("[VAULT SYNC] Turso DB read skipped/failed:", e);
+    return null;
   }
 }
 
@@ -783,7 +872,7 @@ app.post("/api/vault/sync", async (req, res) => {
     const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map(sanitizeVaultSample).filter(s => s.name) : [];
     const cleanGear = Array.isArray(gearRack) ? gearRack.map(sanitizeVaultGear).filter(g => g.name) : [];
 
-    userVaultMemoryStore[emailKey] = {
+    const entry: StoredVaultEntry = {
       userEmail: userEmail.trim(),
       folderId: typeof folderId === 'string' ? folderId.trim() : undefined,
       samples: cleanSamples,
@@ -791,14 +880,17 @@ app.post("/api/vault/sync", async (req, res) => {
       updatedAt: Date.now()
     };
 
+    userVaultMemoryStore[emailKey] = entry;
+    const dbSaved = await saveVaultToDb(emailKey, entry);
     saveVaultCacheToDisk();
 
-    console.log(`[VAULT SYNC] Synced & persisted ${cleanSamples.length} samples and ${cleanGear.length} gear plugins for ${userEmail}`);
+    console.log(`[VAULT SYNC] Synced ${cleanSamples.length} samples and ${cleanGear.length} gear plugins for ${userEmail} (db=${dbSaved})`);
     return res.json({ 
       success: true, 
       syncedSamples: cleanSamples.length, 
       syncedGear: cleanGear.length,
-      updatedAt: userVaultMemoryStore[emailKey].updatedAt,
+      persistedToDb: dbSaved,
+      updatedAt: entry.updatedAt,
       sharePath: `/api/vault/share?user=${encodeURIComponent(userEmail.trim())}${folderId ? `&folder=${encodeURIComponent(String(folderId).trim())}` : ''}`
     });
   } catch (err: any) {
@@ -806,7 +898,7 @@ app.post("/api/vault/sync", async (req, res) => {
   }
 });
 
-app.get("/api/vault/share", (req, res) => {
+app.get("/api/vault/share", async (req, res) => {
   try {
     const rawUser = Array.isArray(req.query.user) ? req.query.user[0] : req.query.user;
     const rawCategory = Array.isArray(req.query.category) ? req.query.category[0] : req.query.category;
@@ -818,11 +910,18 @@ app.get("/api/vault/share", (req, res) => {
       ? rawUser.trim().toLowerCase()
       : 'coldestconcept@gmail.com';
 
-    const cached = userVaultMemoryStore[emailKey];
+    let cached = userVaultMemoryStore[emailKey] || null;
+    if (!cached || Date.now() - cached.updatedAt > 60_000) {
+      const fromDb = await loadVaultFromDb(emailKey);
+      if (fromDb && (!cached || fromDb.updatedAt >= cached.updatedAt)) {
+        cached = fromDb;
+      }
+    }
+
     if (!cached) {
       return res.status(404).json({
         error: "No synced vault found for this user yet.",
-        hint: "Open the Sample Vault in BeatGangsta and click 'Copy Studio Access Link' (or wait for auto-sync) to persist your catalog."
+        hint: "Open the Drum Vault in BeatGangsta and click 'Copy Vault & Gear AI Link' (or wait for auto-sync) to persist your catalog."
       });
     }
 
@@ -848,7 +947,7 @@ app.get("/api/vault/share", (req, res) => {
 
     if (String(rawFormat || '').toLowerCase() === 'text') {
       const lines: string[] = [
-        `BeatGangsta Sample Vault Manifest`,
+        `BeatGangsta Drum Vault Manifest`,
         `User: ${cached.userEmail}`,
         `Drive Folder ID: ${cached.folderId || 'N/A'}`,
         `Total Samples: ${cached.samples.length} | Total Gear Plugins: ${cached.gearRack.length}`,

@@ -1297,6 +1297,29 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
   const webAudioCtxRef = useRef<AudioContext | null>(null);
   const activeSourcesRef = useRef<(AudioBufferSourceNode | OscillatorNode)[]>([]);
 
+  const compactVaultForSync = (sampleList: SampleVaultItem[], gearList: VSTPlugin[]) => ({
+    vaultSamples: sampleList.map(s => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      exactType: s.exactType,
+      detectedKey: s.detectedKey,
+      fundamentalHz: s.fundamentalHz,
+      punchFrequencyHz: s.punchFrequencyHz,
+      attackMs: s.attackMs,
+      decayMs: s.decayMs,
+      peakDb: s.peakDb,
+      durationSeconds: s.durationSeconds,
+      tags: Array.isArray(s.tags) ? s.tags.slice(0, 6) : undefined,
+      isFavorite: Boolean(s.isFavorite),
+    })),
+    gearRack: gearList.map(p => ({
+      vendor: p.vendor,
+      name: p.name,
+      type: p.type,
+    })),
+  });
+
   // Persistent storage auto-guard: never lose progress or downgrade samples
   useEffect(() => {
     if (samples && samples.length > 0) {
@@ -1307,18 +1330,21 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
       }
       // Quietly keep the persistent backend vault share endpoint in sync when real user samples are loaded
       if (samples !== DEFAULT_COSMOS_FACTORY_SAMPLES && samples.length > DEFAULT_COSMOS_FACTORY_SAMPLES.length) {
-        const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
-        const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
-        fetch('/api/vault/sync', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userEmail,
-            folderId: driveFolderId,
-            vaultSamples: samples,
-            gearRack: activeGearRackPlugins
-          })
-        }).catch(err => console.warn('Vault auto-sync warning:', err));
+        const timer = window.setTimeout(() => {
+          const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
+          const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
+          const compacted = compactVaultForSync(samples, activeGearRackPlugins);
+          fetch('/api/vault/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userEmail,
+              folderId: driveFolderId,
+              ...compacted
+            })
+          }).catch(err => console.warn('Vault auto-sync warning:', err));
+        }, 500);
+        return () => window.clearTimeout(timer);
       }
     }
   }, [samples, detectedFolderId, currentUser?.email, user?.email]);
@@ -2492,20 +2518,25 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
     const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
 
     let syncedOk = false;
+    let syncErrorDetail = '';
     try {
+      const compacted = compactVaultForSync(samples, activeGearRackPlugins);
       const res = await fetch('/api/vault/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userEmail,
           folderId: driveFolderId,
-          vaultSamples: samples,
-          gearRack: activeGearRackPlugins
+          ...compacted
         })
       });
       syncedOk = res.ok;
-    } catch (err) {
+      if (!res.ok) {
+        syncErrorDetail = `HTTP ${res.status}`;
+      }
+    } catch (err: any) {
       console.warn('Vault server sync warning:', err);
+      syncErrorDetail = err?.message || 'network error';
     }
 
     // Group sample names by category so the AI receives exact real file names in chat
@@ -2520,7 +2551,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
       `* ${cat.toUpperCase()} (${list.length}): ${list.slice(0, 15).join(', ')}${list.length > 15 ? ` (+${list.length - 15} more)` : ''}`
     );
 
-    const shareOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ais-dev-v3wy5n2jfm35yxvcf4kbkv-135148607567.us-west1.run.app';
+    const shareOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://www.beatgangsta.com';
     const driverLink = [
       `${shareOrigin}/api/vault/share?user=${encodeURIComponent(userEmail)}&folder=${driveFolderId}&count=${samples.length}&gear=${activeGearRackPlugins.length}&format=text&limit=3000`,
       `[VAULT_SAMPLE_MANIFEST]:`,
@@ -2531,7 +2562,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
     if (syncedOk) {
       setSuccessNotice(`Synced & saved ${samples.length} samples to backend! Copied working Studio Access Link + Manifest.`);
     } else {
-      setErrorMessage(`Copied manifest to clipboard, but backend sync failed. Retry when connected.`);
+      setErrorMessage(`Copied manifest to clipboard, but backend sync failed (${syncErrorDetail || 'unknown error'}).`);
     }
   };
 
