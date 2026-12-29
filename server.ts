@@ -2865,38 +2865,132 @@ app.post("/api/presets/schemas", async (req, res) => {
   }
 });
 
-// Download BeatGangsta Rack VST3/AU Cross-Platform Source + Build Package (Windows / macOS Universal / Linux)
-app.get("/api/presets/vst3-bridge-bundle", async (_req, res) => {
+// Download BeatGangsta Rack VST3/AU Ready-to-Use Prebuilt Packages & 1-Click Installers
+app.get("/api/presets/vst3-bridge-bundle", async (req, res) => {
   try {
     const bridgeDir = path.join(process.cwd(), "daw-bridge", "beatgangsta-rack-vst3");
     if (!fs.existsSync(bridgeDir)) {
-      return res.status(404).json({ error: "BeatGangsta Rack bridge source not found" });
+      return res.status(404).json({ error: "BeatGangsta Rack bridge files not found" });
     }
+
+    const qOs = String(req.query.os || "").trim().toLowerCase();
+    const ua = String(req.headers["user-agent"] || "").toLowerCase();
+    const targetOs =
+      qOs === "win" || qOs === "windows"
+        ? "win"
+        : qOs === "linux"
+        ? "linux"
+        : qOs === "mac" || qOs === "macos" || qOs === "darwin"
+        ? "mac"
+        : qOs === "source" || qOs === "all"
+        ? "source"
+        : ua.includes("mac") || ua.includes("darwin")
+        ? "mac"
+        : ua.includes("linux") && !ua.includes("android")
+        ? "linux"
+        : "win";
+
+    if (targetOs === "mac" && process.env.BEATGANGSTA_MAC_VST3_URL) {
+      return res.redirect(302, process.env.BEATGANGSTA_MAC_VST3_URL);
+    }
+
     const { default: JSZip } = await import("jszip");
     const zip = new JSZip();
 
-    const addDirToZip = (dirPath: string, zipFolder: any) => {
+    const addDirToZip = (
+      dirPath: string,
+      zipFolder: any,
+      opts?: { skipNames?: string[]; execSuffixes?: string[] }
+    ) => {
+      if (!fs.existsSync(dirPath)) return;
       const entries = fs.readdirSync(dirPath, { withFileTypes: true });
       for (const entry of entries) {
+        if (opts?.skipNames?.includes(entry.name)) continue;
         const full = path.join(dirPath, entry.name);
         if (entry.isDirectory()) {
           if (entry.name === "build" || entry.name === ".git") continue;
-          addDirToZip(full, zipFolder.folder(entry.name));
+          addDirToZip(full, zipFolder.folder(entry.name), opts);
         } else {
-          zipFolder.file(entry.name, fs.readFileSync(full));
+          const isExec =
+            opts?.execSuffixes?.some((sfx) => entry.name.endsWith(sfx)) ||
+            entry.name === "BeatGangsta Rack" ||
+            entry.name.endsWith(".sh") ||
+            entry.name.endsWith(".command");
+          zipFolder.file(entry.name, fs.readFileSync(full), {
+            ...(isExec ? { unixPermissions: "755" } : {}),
+          });
         }
       }
     };
 
-    const rootFolder = zip.folder("BeatGangsta_Rack_VST3_Win_Mac_Linux");
-    addDirToZip(bridgeDir, rootFolder);
+    const addFileIfExists = (filePath: string, zipFolder: any, nameInZip: string, executable = false) => {
+      if (!fs.existsSync(filePath)) return;
+      zipFolder.file(nameInZip, fs.readFileSync(filePath), {
+        ...(executable ? { unixPermissions: "755" } : {}),
+      });
+    };
 
-    const buf = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    let downloadFilename = "BeatGangsta_Rack_Windows_VST3.zip";
+
+    if (targetOs === "win") {
+      const winPrebuilt = path.join(bridgeDir, "prebuilt", "win64");
+      const rootFolder = zip.folder("BeatGangsta_Rack_Windows_VST3");
+      const vst3Dir = path.join(winPrebuilt, "BeatGangsta Rack.vst3");
+      if (fs.existsSync(vst3Dir)) {
+        addDirToZip(vst3Dir, rootFolder.folder("BeatGangsta Rack.vst3"));
+        addFileIfExists(path.join(winPrebuilt, "BeatGangsta Rack.exe"), rootFolder, "BeatGangsta Rack.exe");
+        addFileIfExists(
+          path.join(bridgeDir, "Install_BeatGangsta_Rack_Windows.bat"),
+          rootFolder,
+          "Install_BeatGangsta_Rack_Windows.bat"
+        );
+        addFileIfExists(path.join(bridgeDir, "README.md"), rootFolder, "README.md");
+      } else {
+        addDirToZip(bridgeDir, rootFolder, { skipNames: ["prebuilt"] });
+      }
+      downloadFilename = "BeatGangsta_Rack_Windows_VST3.zip";
+    } else if (targetOs === "linux") {
+      const linPrebuilt = path.join(bridgeDir, "prebuilt", "linux64");
+      const rootFolder = zip.folder("BeatGangsta_Rack_Linux_VST3");
+      const vst3Dir = path.join(linPrebuilt, "BeatGangsta Rack.vst3");
+      if (fs.existsSync(vst3Dir)) {
+        addDirToZip(vst3Dir, rootFolder.folder("BeatGangsta Rack.vst3"), { execSuffixes: [".so"] });
+        addFileIfExists(path.join(linPrebuilt, "BeatGangsta Rack"), rootFolder, "BeatGangsta Rack", true);
+        addFileIfExists(path.join(bridgeDir, "install_linux.sh"), rootFolder, "install_linux.sh", true);
+        addFileIfExists(path.join(bridgeDir, "README.md"), rootFolder, "README.md");
+      } else {
+        addDirToZip(bridgeDir, rootFolder, { skipNames: ["prebuilt"] });
+      }
+      downloadFilename = "BeatGangsta_Rack_Linux_VST3.zip";
+    } else if (targetOs === "mac") {
+      const macPrebuilt = path.join(bridgeDir, "prebuilt", "macos");
+      const rootFolder = zip.folder("BeatGangsta_Rack_macOS_AU_VST3");
+      if (fs.existsSync(path.join(macPrebuilt, "BeatGangsta Rack.vst3"))) {
+        addDirToZip(macPrebuilt, rootFolder, { execSuffixes: [".dylib", ".so"] });
+        addFileIfExists(
+          path.join(bridgeDir, "Install_BeatGangsta_Rack_Mac.command"),
+          rootFolder,
+          "Install_BeatGangsta_Rack_Mac.command",
+          true
+        );
+        addFileIfExists(path.join(bridgeDir, "README.md"), rootFolder, "README.md");
+      } else {
+        addDirToZip(bridgeDir, rootFolder, { skipNames: ["prebuilt", "build_windows.bat", "Install_BeatGangsta_Rack_Windows.bat", "install_linux.sh"] });
+      }
+      downloadFilename = "BeatGangsta_Rack_macOS_AU_VST3.zip";
+    } else {
+      const rootFolder = zip.folder("BeatGangsta_Rack_Source");
+      addDirToZip(bridgeDir, rootFolder, { skipNames: ["prebuilt"] });
+      downloadFilename = "BeatGangsta_Rack_Source.zip";
+    }
+
+    const buf = await zip.generateAsync({
+      type: "nodebuffer",
+      compression: "DEFLATE",
+      platform: targetOs === "win" ? "DOS" : "UNIX",
+    });
     res.setHeader("Content-Type", "application/zip");
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="BeatGangsta_Rack_VST3_Win_Mac_Linux.zip"'
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="${downloadFilename}"`);
     return res.send(buf);
   } catch (err: any) {
     return res.status(500).json({ error: err.message || "Failed to bundle VST3 bridge" });

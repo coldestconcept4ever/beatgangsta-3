@@ -459,9 +459,17 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
     'C:\\Users\\Public\\Documents\\FabFilter\\Presets\\Pro-Q 3\\BeatGangsta_Session'
   );
   const [scriptOsMode, setScriptOsMode] = useState<'win' | 'unix'>('win');
-  const [downloadingBridge, setDownloadingBridge] = useState(false);
+  const [downloadingBridgeOs, setDownloadingBridgeOs] = useState<'win' | 'linux' | 'mac' | 'source' | null>(null);
   const [issuingVstToken, setIssuingVstToken] = useState(false);
   const [copiedVstToken, setCopiedVstToken] = useState(false);
+  const detectedDesktopOs: 'win' | 'linux' | 'mac' =
+    typeof navigator !== 'undefined'
+      ? /mac/i.test(navigator.userAgent)
+        ? 'mac'
+        : /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent)
+        ? 'linux'
+        : 'win'
+      : 'win';
 
   // Stage-specific operational state
   const [analyzingFile, setAnalyzingFile] = useState<string | null>(null);
@@ -981,22 +989,34 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
     }
   };
 
-  const handleDownloadVst3Bridge = async () => {
-    setDownloadingBridge(true);
+  const handleDownloadVst3Bridge = async (os: 'win' | 'linux' | 'mac' | 'source' = detectedDesktopOs) => {
+    setDownloadingBridgeOs(os);
     setStatusBanner(null);
+    const filenameMap: Record<string, string> = {
+      win: 'BeatGangsta_Rack_Windows_VST3.zip',
+      linux: 'BeatGangsta_Rack_Linux_VST3.zip',
+      mac: 'BeatGangsta_Rack_macOS_AU_VST3.zip',
+      source: 'BeatGangsta_Rack_Source.zip',
+    };
+    const nextStepMap: Record<string, string> = {
+      win: 'Downloaded ready-to-use Windows VST3 & Standalone (.exe)! Extract the ZIP and double-click Install_BeatGangsta_Rack_Windows.bat.',
+      linux: 'Downloaded ready-to-use Linux x64 VST3 & Standalone! Extract the ZIP and run ./install_linux.sh (installs to ~/.vst3/).',
+      mac: 'Downloaded macOS AU & VST3 installer! Extract the ZIP and double-click Install_BeatGangsta_Rack_Mac.command.',
+      source: 'Downloaded BeatGangsta Rack C++/CMake source package.',
+    };
     try {
-      const res = await fetch('/api/presets/vst3-bridge-bundle');
+      const res = await fetch(`/api/presets/vst3-bridge-bundle?os=${os}`);
       if (!res.ok) throw new Error('Could not download BeatGangsta Rack package');
       const blob = await res.blob();
-      saveAs(blob, 'BeatGangsta_Rack_VST3_Win_Mac_Linux.zip');
+      saveAs(blob, filenameMap[os]);
       setStatusBanner({
         type: 'ok',
-        text: 'Downloaded BeatGangsta Rack VST3/AU package! Run build_mac_linux.sh (Mac/Linux) or build_windows.bat (Windows).',
+        text: nextStepMap[os],
       });
     } catch (err: any) {
       setStatusBanner({ type: 'error', text: err?.message || 'Failed to download BeatGangsta Rack package.' });
     } finally {
-      setDownloadingBridge(false);
+      setDownloadingBridgeOs(null);
     }
   };
 
@@ -2058,7 +2078,7 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
                     BeatGangsta Rack VST3 / AU & Preset Bridge
                   </h4>
                   <p className={`text-[11px] mt-0.5 ${pal.muted}`}>
-                    Cross-platform JUCE 8 VST3 & Scanner (Windows, macOS Universal + AU, Linux). Scan your DAW plugins once to auto-pack .bgchain & native presets.
+                    Ready-to-drop VST3 & Standalone plugin (Windows x64, Linux x64, macOS AU/VST3). Sign in with Google inside the plugin to scan your DAW plugins, audition Drum Vault samples, and sync presets.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2077,24 +2097,63 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
                     )}
                     {copiedVstToken ? 'Token Copied' : 'Copy VST Token'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={downloadingBridge}
-                    onClick={handleDownloadVst3Bridge}
-                    className={`px-3.5 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 ${pal.primaryBtn}`}
-                  >
-                    {downloadingBridge ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                    Download VST3 Bridge (.zip)
-                  </button>
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingBridgeOs !== null}
+                  onClick={() => handleDownloadVst3Bridge('win')}
+                  className={`px-3 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${
+                    detectedDesktopOs === 'win' ? pal.primaryBtn : `border ${pal.secondaryBtn}`
+                  }`}
+                >
+                  {downloadingBridgeOs === 'win' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Windows (.vst3 + .exe)
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingBridgeOs !== null}
+                  onClick={() => handleDownloadVst3Bridge('linux')}
+                  className={`px-3 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${
+                    detectedDesktopOs === 'linux' ? pal.primaryBtn : `border ${pal.secondaryBtn}`
+                  }`}
+                >
+                  {downloadingBridgeOs === 'linux' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  Linux (.vst3 + App)
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingBridgeOs !== null}
+                  onClick={() => handleDownloadVst3Bridge('mac')}
+                  className={`px-3 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 ${
+                    detectedDesktopOs === 'mac' ? pal.primaryBtn : `border ${pal.secondaryBtn}`
+                  }`}
+                >
+                  {downloadingBridgeOs === 'mac' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                  macOS (AU + VST3)
+                </button>
+              </div>
+
               <div className={`p-3 rounded-2xl border space-y-2 ${pal.elevatedCard}`}>
-                <div className={`text-[10px] font-black uppercase tracking-wider ${pal.accentText}`}>
-                  1-Time Plugin Scan Setup (Windows • macOS • Linux)
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`text-[10px] font-black uppercase tracking-wider ${pal.accentText}`}>
+                    1-Click Install (No Compiler Required on Windows & Linux)
+                  </div>
+                  <button
+                    type="button"
+                    disabled={downloadingBridgeOs !== null}
+                    onClick={() => handleDownloadVst3Bridge('source')}
+                    className={`text-[10px] font-bold underline ${pal.muted} hover:opacity-80`}
+                  >
+                    {downloadingBridgeOs === 'source' ? 'Zipping source...' : 'Download C++ Source'}
+                  </button>
                 </div>
                 <div className={`text-[11px] leading-relaxed ${pal.subtext}`}>
-                  Unzip <strong className={pal.heading}>BeatGangsta_Rack_VST3_Win_Mac_Linux.zip</strong> and run <code className="font-mono">build_mac_linux.sh</code> (macOS/Linux) or <code className="font-mono">build_windows.bat</code> (Windows). Open <strong className={pal.heading}>BeatGangsta Rack</strong> in your DAW, click <strong className={pal.heading}>Scan Installed VST3s</strong>, then import <code className="font-mono">Gear_Preset_Map.json</code> below.
+                  <strong className={pal.heading}>Windows:</strong> Extract ZIP &amp; double-click <code className="font-mono">Install_BeatGangsta_Rack_Windows.bat</code>.{' '}
+                  <strong className={pal.heading}>Linux:</strong> Run <code className="font-mono">./install_linux.sh</code>.{' '}
+                  <strong className={pal.heading}>macOS:</strong> Double-click <code className="font-mono">Install_BeatGangsta_Rack_Mac.command</code>. Open <strong className={pal.heading}>BeatGangsta Rack</strong> in your DAW and sign in with Google or paste your VST Token.
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button

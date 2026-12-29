@@ -66,8 +66,11 @@ target_compile_definitions(BeatGangstaRack
     JUCE_PLUGINHOST_AU=${BG_HOST_AU}
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=${BG_USE_CURL}
+    JUCE_LOAD_CURL_SYMBOLS_LAZILY=${BG_USE_CURL}
     JUCE_USE_MP3AUDIOFORMAT=1
 )
+
+option(BG_ENABLE_LTO "Enable Link-Time Optimization" OFF)
 
 target_link_libraries(BeatGangstaRack
   PRIVATE
@@ -78,7 +81,7 @@ target_link_libraries(BeatGangstaRack
     juce::juce_dsp
   PUBLIC
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
+    $<$<BOOL:${BG_ENABLE_LTO}>:juce::juce_recommended_lto_flags>
     juce::juce_recommended_warning_flags
 )
 

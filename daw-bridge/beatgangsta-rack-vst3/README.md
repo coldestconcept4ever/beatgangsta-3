@@ -1,27 +1,20 @@
-# BeatGangsta Rack VST3 / AU Bridge (Windows, macOS & Linux)
+# BeatGangsta Rack VST3 / AU & Standalone (Windows, macOS & Linux)
 
-**BeatGangsta Rack** is a cross-platform JUCE 8 VST3, macOS AudioUnit (AU), and Standalone plugin & CLI scanner built with the BeatGangsta mascot and direct cloud integration to your BeatGangsta account, Google Drive Sample Vault, and Gear Rack.
+**BeatGangsta Rack** connects your DAW directly to your BeatGangsta account, Gear Rack plugin database, and Google Drive Sample Vault.
 
-## Key Capabilities
-- **Google Account Sign-In Inside the VST**: Click **Sign in with Google** (browser loopback OAuth) or **Token** (copyable from BeatGangsta Web) to connect directly to your account.
-- **Gear Rack Diffing, Custom Scan Folders & Deduplication**:
-  - Scans OS default VST3/VST2/AU paths across Windows, macOS, and Linux, plus any extra folders you add via **+ Add Folder**.
-  - Deduplicates plugins across formats/architectures (preferring VST3) and flags plugins on disk that are **NOT UPLOADED** to your BeatGangsta Gear Rack.
-  - Click **Up Arrow `Sync`** next to any unuploaded plugin or **Refresh `Sync All`** to run BeatGangsta's software-only GUI research and save directly into your Gear Rack.
-- **Drum Vault (Google Drive Sample Vault + One-Shot Uploads)**:
-  - Connects directly to your `Beatgangsta Sample Vault` (`01_Kicks` .. `11_FX`), lists organized categories, and auditions any sample inside the plugin via real-time audio playback.
-  - Click **+ Upload One-Shots** to analyze local `.wav`/`.aiff`/`.flac`/`.ogg`/`.mp3` files with BeatGangsta's one-shot loop guard (0.02s–20.0s, zero rhythmic loops) and upload straight to Google Drive.
-- **Admin User Directory & Vault Inspector**:
-  - When an authorized BeatGangsta Admin signs in, the **Admin Users** tab displays all BeatGangsta accounts and lets the admin browse and audition any producer's Sample Vault directly inside the DAW.
-- **Rack Chains (`.bgchain`)**:
-  - Load `.bgchain` files from any exported BeatGangsta Studio Session MIDI ZIP to automatically host and configure compatible plugins on your channel or bus.
+## Quick 1-Click Install (No CMake Required on Windows & Linux)
+- **Windows (x64 VST3 + Standalone `.exe`)**:
+  1. Extract the downloaded ZIP folder.
+  2. Double-click **`Install_BeatGangsta_Rack_Windows.bat`** (or manually copy `BeatGangsta Rack.vst3` into `C:\Program Files\Common Files\VST3\`).
+  3. Open **BeatGangsta Rack** in FL Studio, Ableton, Reaper, Studio One, Cubase, or launch the Desktop Standalone app.
+- **Linux (x64 VST3 + Standalone)**:
+  1. Extract the downloaded ZIP archive.
+  2. Run `chmod +x install_linux.sh && ./install_linux.sh` (installs to `~/.vst3/BeatGangsta Rack.vst3`).
+- **macOS (Apple Silicon + Intel Universal VST3 & AU)**:
+  1. Double-click **`Install_BeatGangsta_Rack_Mac.command`** (installs prebuilt `.vst3` & `.component` if bundled, or builds Universal binary automatically).
 
-## 1-Step Build & Install
-- **macOS (Apple Silicon + Intel Universal VST3, AU & Standalone)** and **Linux (x86_64 VST3 & Standalone)**:
-  ```bash
-  chmod +x build_mac_linux.sh && ./build_mac_linux.sh
-  ```
-  - Installs to `~/Library/Audio/Plug-Ins/VST3/` + `Components/` (macOS) or `~/.vst3/` (Linux).
-- **Windows (x64 VST3 & Standalone)**:
-  Double-click `build_windows.bat` (requires CMake + Visual Studio Build Tools).
-  - Installs to `C:\Program Files\Common Files\VST3\BeatGangsta Rack.vst3`.
+## Connecting Inside the Plugin
+1. Open **BeatGangsta Rack** inside your DAW or Standalone.
+2. Click **Sign in with Google** (or click **Copy VST Token** on beatgangsta.com Stage 3 and paste into **Token**).
+3. Click **Scan Installed VST3s**, add extra VST folders with **+ Add Folder**, and click **Sync** / **Sync All** to add unuploaded plugins to your Gear Rack.
+4. Switch to the **Drum Vault** tab to audition and upload one-shots directly to your Google Drive Sample Vault.

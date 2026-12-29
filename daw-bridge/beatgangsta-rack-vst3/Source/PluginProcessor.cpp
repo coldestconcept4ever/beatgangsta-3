@@ -636,7 +636,7 @@ bool BeatGangstaRackAudioProcessor::loadBgChainFile (const juce::File& chainFile
         const juce::ScopedLock sl (chainLock);
         hostedPlugins.swapWith (nextPlugins);
         rackSlots = std::move (nextInfo);
-        lastChainTitle = rootObj->getProperty ("sessionTitle", chainFile.getFileNameWithoutExtension()).toString();
+        lastChainTitle = parsed.getProperty ("sessionTitle", chainFile.getFileNameWithoutExtension()).toString();
     }
 
     statusOut = "Loaded " + juce::String ((int) rackSlots.size()) + " slot(s) from " + chainFile.getFileName();
@@ -676,20 +676,20 @@ void BeatGangstaRackAudioProcessor::setStateInformation (const void* data, int s
 {
     auto text = juce::String::fromUTF8 (static_cast<const char*> (data), sizeInBytes);
     auto parsed = juce::JSON::parse (text);
-    if (auto* obj = parsed.getDynamicObject())
+    if (parsed.isObject())
     {
         {
             const juce::ScopedLock sl (chainLock);
-            lastChainTitle = obj->getProperty ("lastChainTitle", "Restored").toString();
+            lastChainTitle = parsed.getProperty ("lastChainTitle", "Restored").toString();
         }
-        auto tok = obj->getProperty ("vstToken", "").toString();
-        auto url = obj->getProperty ("serverUrl", "").toString();
+        auto tok = parsed.getProperty ("vstToken", "").toString();
+        auto url = parsed.getProperty ("serverUrl", "").toString();
         if (tok.isNotEmpty() || url.isNotEmpty())
         {
             const juce::ScopedLock dl (dataLock);
             if (url.isNotEmpty()) sessionState.serverUrl = url;
             if (tok.isNotEmpty()) sessionState.vstToken = tok;
-            auto em = obj->getProperty ("userEmail", "").toString();
+            auto em = parsed.getProperty ("userEmail", "").toString();
             if (em.isNotEmpty()) sessionState.userEmail = em;
         }
     }

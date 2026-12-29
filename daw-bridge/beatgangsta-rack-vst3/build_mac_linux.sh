@@ -8,7 +8,7 @@ if [ "$OS_NAME" = "Linux" ]; then
   if command -v apt-get >/dev/null 2>&1; then
     echo "Installing required JUCE Linux audio/X11 dev libraries..."
     sudo apt-get update
-    sudo apt-get install -y cmake g++ pkg-config libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev libcurl4-openssl-dev
+    sudo apt-get install -y cmake g++ pkg-config libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libfreetype6-dev libfontconfig-dev libgl1-mesa-dev libcurl4-openssl-dev
   fi
 fi
 
