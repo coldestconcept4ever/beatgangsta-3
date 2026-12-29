@@ -600,14 +600,130 @@ export interface SampleVaultItem {
   driveFileId?: string;
   driveFolderId?: string;
   uploadedAt: string;
-  userEmail: string;
-  // Waves COSMOS Acoustic Attributes
+  userEmail?: string;
+  source?: 'user_upload' | 'google_drive' | 'factory';
+  // Acoustic Attributes (BeatGangsta Acoustic Engine)
   spectralCentroidHz?: number;
-  brightnessScore?: number; // 0 - 100 for Cosmos Map X-Axis (Dark -> Bright Sizzle)
+  brightnessScore?: number; // 0 - 100 (Dark -> Bright Sizzle)
   dynamicsScore?: number;   // 0 - 100 (Punchiness / Crest Factor)
-  spaceScore?: number;      // 0 - 100 for Cosmos Map Y-Axis (Tight / Dry -> Ambient / Tail)
+  spaceScore?: number;      // 0 - 100 (Tight / Dry -> Ambient / Tail)
   isFavorite?: boolean;
   researchStatus?: 'full_studio_dsp' | 'ai_enhanced';
   researchSource?: 'dsp_matrix' | 'gemini_batch' | 'gemini_single';
+}
+
+export type PresetCapabilityTier = 'preset_included' | 'scan_needed' | 'manual_only';
+
+export type StudioCurveMode = 'sub_forward' | 'balanced_pop' | 'reference_blend';
+
+export interface SevenBandSpectrum {
+  '20-60': number;
+  '60-120': number;
+  '120-250': number;
+  '250-2k': number;
+  '2k-4k': number;
+  '4k-8k': number;
+  '8k+': number;
+}
+
+export interface StudioDspMetrics {
+  fileName: string;
+  role?: string;
+  durationSeconds: number;
+  firstOnsetSeconds: number;
+  integratedLufs: number;
+  lra: number;
+  truePeakDbtp: number;
+  samplePeakDbfs: number;
+  clipCount: number;
+  crestFactor: number;
+  midRms: number;
+  sideRms: number;
+  lrBalanceDb: number;
+  stereoCorrelation: number;
+  sub120Correlation: number;
+  sub120SideToMidDb: number;
+  sub150SideRms: number;
+  bandsRaw: SevenBandSpectrum;
+  bandsRel: SevenBandSpectrum;
+  estimatedBpm: number;
+  estimatedKey: string;
+  topChromaNotes: { note: string; pct: number }[];
+  flags: { level: 'error' | 'warn' | 'ok'; message: string }[];
+}
+
+export interface StudioReferenceTrack {
+  id: string;
+  slotIndex: 1 | 2 | 3;
+  name: string;
+  metrics: StudioDspMetrics;
+  addedAt: string;
+}
+
+export interface StemGainTrimPlan {
+  fileName: string;
+  role: string;
+  currentLufs: number;
+  currentTruePeakDbtp: number;
+  recommendedTrimDb: number;
+  targetPostTrimLufs: number;
+  sslTmtPair: string;
+  sslStereoMode: 'Digital' | 'Analog';
+  reason: string;
+}
+
+export interface PluginPresetSchemaRecord {
+  id: string;
+  ownerEmail: string;
+  pluginName: string;
+  vendor?: string;
+  vst3Cid?: string;
+  presetExt: '.ffp' | '.vst3preset' | '.vstpreset' | '.bgchain';
+  paramCount: number;
+  parameters: { id: string; name: string; defaultValue: number }[];
+  templateB64?: string;
+  driveFileId?: string;
+  driveFolderId?: string;
+  updatedAt: number;
+}
+
+export interface StudioSessionState {
+  id: string;
+  uid?: string;
+  userEmail?: string;
+  title: string;
+  currentStage: 1 | 2 | 3 | 4 | 5 | 6;
+  bpm: number;
+  musicalKey: string;
+  songDuration: string;
+  subCurveMode: StudioCurveMode;
+  dawType: string;
+  localPresetDir: string;
+  references: StudioReferenceTrack[];
+  rawStems: StudioDspMetrics[];
+  trimPlan: StemGainTrimPlan[];
+  recipe?: BeatRecipe | null;
+  checkedChecklistIds: string[];
+  midSessionBounces: {
+    id: string;
+    label: string;
+    bounceType: 'wet_stem' | 'pre_master' | 'final_master';
+    peakHoldAlignDb?: number;
+    metrics: StudioDspMetrics;
+    uploadedAt: string;
+  }[];
+  masterCritique?: MixCritique | null;
+  finalScorecard?: {
+    passed: boolean;
+    lufs: number;
+    truePeakDbtp: number;
+    crestFactor: number;
+    correlation: number;
+    sub150SideRms: number;
+    spotifyPenaltyDb: number;
+    albumMatchPct: number;
+    tweaks: string[];
+  } | null;
+  updatedAt: number;
 }
 

@@ -27,8 +27,34 @@ import {
   ONNX_STEM_SOURCES,
   type OnnxStemSourceKey,
 } from "./src/lib/serverOnnxStems.js";
+import {
+  analyzeAudioFileWithFfmpeg,
+  buildPreMasterTrimPlan,
+} from "./src/lib/serverStudioDsp.js";
+import { inspectPresetBinary } from "./src/utils/presetBinaryEngine.js";
+import {
+  registerVstBridgeRoutes,
+  isValidLoopbackCallbackUrl,
+} from "./src/lib/serverVstBridge.js";
 console.log("server.ts loading: imports finished.");
 
+const ADMIN_EMAILS = new Set([
+  "coldestconcept@gmail.com",
+  "recognizemiracles@gmail.com",
+  "ruhedramarkprod@gmail.com",
+]);
+
+function isAdminEmailAddress(email?: unknown): boolean {
+  return typeof email === "string" && ADMIN_EMAILS.has(email.toLowerCase().trim());
+}
+
+function isAdminRequest(req: any): boolean {
+  const sessionEmail = req?.session?.user?.email;
+  if (isAdminEmailAddress(sessionEmail)) return true;
+  const key = req?.query?.key;
+  const correctKey = process.env.MASTER_KEY;
+  return Boolean(correctKey && key && key === correctKey);
+}
 
 function generateUUID(): string {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -239,6 +265,16 @@ async function initDb() {
           PRIMARY KEY (uid, category, preset_name)
         )
       `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS spotlight_presets (
+          id TEXT PRIMARY KEY,
+          uid TEXT NOT NULL,
+          preset_name TEXT NOT NULL,
+          plugins TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
       
       await client.execute(`
         CREATE TABLE IF NOT EXISTS system_health (
@@ -337,6 +373,75 @@ async function initDb() {
           gear_json TEXT NOT NULL,
           sample_count INTEGER NOT NULL DEFAULT 0,
           gear_count INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+
+      try {
+        await client.execute(`ALTER TABLE vault_shares ADD COLUMN share_id TEXT`);
+      } catch (e) {}
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS studio_sessions (
+          id TEXT PRIMARY KEY,
+          owner_uid TEXT,
+          owner_email TEXT NOT NULL,
+          title TEXT NOT NULL,
+          current_stage INTEGER NOT NULL DEFAULT 1,
+          bpm REAL NOT NULL DEFAULT 120,
+          musical_key TEXT DEFAULT '',
+          session_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        )
+      `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS plugin_preset_schemas (
+          id TEXT PRIMARY KEY,
+          owner_email TEXT NOT NULL,
+          plugin_name TEXT NOT NULL,
+          vendor TEXT,
+          vst3_cid TEXT,
+          preset_ext TEXT NOT NULL,
+          param_count INTEGER NOT NULL DEFAULT 0,
+          parameters_json TEXT NOT NULL,
+          drive_file_id TEXT,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS vst_sessions (
+          token TEXT PRIMARY KEY,
+          uid TEXT NOT NULL,
+          email TEXT NOT NULL,
+          name TEXT,
+          photo TEXT,
+          role TEXT DEFAULT 'user',
+          google_access_token TEXT,
+          google_refresh_token TEXT,
+          google_expiry INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS vst_oauth_pending (
+          state TEXT PRIMARY KEY,
+          callback_url TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )
+      `);
+
+      await client.execute(`
+        CREATE TABLE IF NOT EXISTS user_drive_tokens (
+          uid TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          access_token TEXT,
+          refresh_token TEXT,
+          expiry_date INTEGER,
           updated_at INTEGER NOT NULL
         )
       `);
@@ -741,6 +846,14 @@ function sanitizeVaultSample(s: any) {
     decayMs: s?.decayMs,
     peakDb: s?.peakDb,
     durationSeconds: s?.durationSeconds,
+    brightnessScore: s?.brightnessScore,
+    dynamicsScore: s?.dynamicsScore,
+    spaceScore: s?.spaceScore,
+    spectralCentroidHz: s?.spectralCentroidHz,
+    driveFileId: s?.driveFileId,
+    driveFolderId: s?.driveFolderId,
+    source: s?.source,
+    uploadedAt: s?.uploadedAt,
     tags: Array.isArray(s?.tags) ? s.tags.slice(0, 12) : undefined,
     isFavorite: Boolean(s?.isFavorite),
   };
@@ -863,18 +976,29 @@ loadVaultCacheFromDisk();
 
 app.post("/api/vault/sync", async (req, res) => {
   try {
-    const { userEmail, folderId, vaultSamples = [], gearRack = [] } = req.body;
-    if (!userEmail || typeof userEmail !== 'string') {
-      return res.status(400).json({ error: "userEmail is required" });
+    const sessionEmail = typeof req.session?.user?.email === 'string' ? req.session.user.email.trim().toLowerCase() : '';
+    const isAdmin = isAdminRequest(req);
+    const { userEmail, folderId, vaultSamples = [], gearRack = [] } = req.body || {};
+
+    const effectiveEmailRaw = (typeof userEmail === 'string' && userEmail.trim()) ? userEmail.trim() : sessionEmail;
+    if (!effectiveEmailRaw) {
+      return res.status(401).json({ error: "Sign in required to sync your Sample Vault." });
     }
 
-    const emailKey = userEmail.trim().toLowerCase();
-    const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map(sanitizeVaultSample).filter(s => s.name) : [];
-    const cleanGear = Array.isArray(gearRack) ? gearRack.map(sanitizeVaultGear).filter(g => g.name) : [];
+    const emailKey = effectiveEmailRaw.toLowerCase();
+    if (!isAdmin && (!sessionEmail || sessionEmail !== emailKey)) {
+      return res.status(403).json({ error: "Forbidden: You can only sync your own Sample Vault." });
+    }
+
+    const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map((s: any) => ({
+      ...sanitizeVaultSample(s),
+      source: s?.source || 'user_upload',
+    })).filter((s: any) => s.name) : [];
+    const cleanGear = Array.isArray(gearRack) ? gearRack.map(sanitizeVaultGear).filter((g: any) => g.name) : [];
 
     const entry: StoredVaultEntry = {
-      userEmail: userEmail.trim(),
-      folderId: typeof folderId === 'string' ? folderId.trim() : undefined,
+      userEmail: effectiveEmailRaw,
+      folderId: typeof folderId === 'string' && folderId.trim() ? folderId.trim() : undefined,
       samples: cleanSamples,
       gearRack: cleanGear,
       updatedAt: Date.now()
@@ -884,14 +1008,14 @@ app.post("/api/vault/sync", async (req, res) => {
     const dbSaved = await saveVaultToDb(emailKey, entry);
     saveVaultCacheToDisk();
 
-    console.log(`[VAULT SYNC] Synced ${cleanSamples.length} samples and ${cleanGear.length} gear plugins for ${userEmail} (db=${dbSaved})`);
+    console.log(`[VAULT SYNC] Synced ${cleanSamples.length} samples and ${cleanGear.length} gear plugins for ${effectiveEmailRaw} (db=${dbSaved})`);
     return res.json({ 
       success: true, 
       syncedSamples: cleanSamples.length, 
       syncedGear: cleanGear.length,
       persistedToDb: dbSaved,
       updatedAt: entry.updatedAt,
-      sharePath: `/api/vault/share?user=${encodeURIComponent(userEmail.trim())}${folderId ? `&folder=${encodeURIComponent(String(folderId).trim())}` : ''}`
+      sharePath: `/api/vault/share?user=${encodeURIComponent(effectiveEmailRaw)}${entry.folderId ? `&folder=${encodeURIComponent(entry.folderId)}` : ''}`
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -906,9 +1030,23 @@ app.get("/api/vault/share", async (req, res) => {
     const rawFormat = Array.isArray(req.query.format) ? req.query.format[0] : req.query.format;
     const rawLimit = Array.isArray(req.query.limit) ? req.query.limit[0] : req.query.limit;
 
+    const sessionEmail = typeof req.session?.user?.email === 'string' ? req.session.user.email.trim().toLowerCase() : '';
+    const isAdmin = isAdminRequest(req);
+
     const emailKey = typeof rawUser === 'string' && rawUser.trim()
       ? rawUser.trim().toLowerCase()
-      : 'coldestconcept@gmail.com';
+      : sessionEmail;
+
+    if (!emailKey) {
+      return res.status(401).json({ error: "Authentication required to access Sample Vault links." });
+    }
+
+    // Strict Privacy Lock: ONLY vault owner or BeatGangsta Admins can inspect this vault or Google Drive folder link
+    if (!isAdmin && (!sessionEmail || sessionEmail !== emailKey)) {
+      return res.status(403).json({
+        error: "Forbidden: Another producer's Sample Vault and Google Drive links are strictly restricted to BeatGangsta Admins."
+      });
+    }
 
     let cached = userVaultMemoryStore[emailKey] || null;
     if (!cached || Date.now() - cached.updatedAt > 60_000) {
@@ -921,7 +1059,7 @@ app.get("/api/vault/share", async (req, res) => {
     if (!cached) {
       return res.status(404).json({
         error: "No synced vault found for this user yet.",
-        hint: "Open the Drum Vault in BeatGangsta and click 'Copy Vault & Gear AI Link' (or wait for auto-sync) to persist your catalog."
+        hint: "Open BeatGangsta Sample Vault and add or connect samples to sync this catalog."
       });
     }
 
@@ -945,10 +1083,15 @@ app.get("/api/vault/share", async (req, res) => {
       categoryCounts[c] = (categoryCounts[c] || 0) + 1;
     }
 
+    const driveFolderUrl = cached.folderId
+      ? `https://drive.google.com/drive/folders/${cached.folderId}`
+      : null;
+
     if (String(rawFormat || '').toLowerCase() === 'text') {
       const lines: string[] = [
-        `BeatGangsta Drum Vault Manifest`,
+        `BeatGangsta Sample Vault Manifest`,
         `User: ${cached.userEmail}`,
+        `Drive Folder Link: ${driveFolderUrl || 'Not Linked'}`,
         `Drive Folder ID: ${cached.folderId || 'N/A'}`,
         `Total Samples: ${cached.samples.length} | Total Gear Plugins: ${cached.gearRack.length}`,
         `Last Synced: ${new Date(cached.updatedAt).toISOString()}`,
@@ -967,6 +1110,7 @@ app.get("/api/vault/share", async (req, res) => {
     return res.json({
       userEmail: cached.userEmail,
       folderId: cached.folderId,
+      driveFolderUrl,
       updatedAt: cached.updatedAt,
       updatedAtIso: new Date(cached.updatedAt).toISOString(),
       totalSamples: cached.samples.length,
@@ -2221,15 +2365,8 @@ app.post("/api/beta/apply", async (req, res) => {
 });
 
 app.get("/api/admin/beta-applications", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = (req as any).session?.user?.email;
-  const key = req.query.key;
-  const correctKey = process.env.MASTER_KEY;
-
-  if (!userEmail || !authorizedEmails.includes(userEmail)) {
-    if (!correctKey || key !== correctKey) {
-      return res.status(401).json({ success: false, error: "Unauthorized access" });
-    }
+  if (!isAdminRequest(req)) {
+    return res.status(401).json({ success: false, error: "Unauthorized access" });
   }
   
   try {
@@ -2243,15 +2380,8 @@ app.get("/api/admin/beta-applications", async (req, res) => {
 });
 
 app.post("/api/admin/delete-beta-application", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = (req as any).session?.user?.email;
-  const key = req.query.key;
-  const correctKey = process.env.MASTER_KEY;
-
-  if (!userEmail || !authorizedEmails.includes(userEmail)) {
-    if (!correctKey || key !== correctKey) {
-      return res.status(401).json({ success: false, error: "Unauthorized" });
-    }
+  if (!isAdminRequest(req)) {
+    return res.status(401).json({ success: false, error: "Unauthorized" });
   }
 
   const { id } = req.body;
@@ -2314,13 +2444,8 @@ app.get("/api/admin/download-plugin-usage", async (req, res) => {
 });
 
 app.delete("/api/admin/users/:uid", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = req.session?.user?.email;
-
-  if (!userEmail || !authorizedEmails.includes(userEmail)) {
-     if (req.query.key !== process.env.MASTER_KEY) {
-       return res.status(403).json({ error: "Unauthorized access to admin data" });
-     }
+  if (!isAdminRequest(req)) {
+     return res.status(403).json({ error: "Unauthorized access to admin data" });
   }
 
   const { uid } = req.params;
@@ -2367,19 +2492,12 @@ app.delete("/api/admin/users/:uid", async (req, res) => {
 });
 
 app.get("/api/admin/users-data", async (req, res) => {
-  // Check admin access by session if available, or just by the list of authorized emails
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = req.session?.user?.email;
-
-  if (!userEmail || !authorizedEmails.includes(userEmail)) {
-     // If session doesn't have it, we might want to check the master key if we're debugging
-     // But for standard API calls, we require an admin session
-     if (req.query.key !== process.env.MASTER_KEY) {
-       return res.status(403).json({ error: "Unauthorized access to admin data" });
-     }
+  if (!isAdminRequest(req)) {
+     return res.status(403).json({ error: "Unauthorized access to admin data" });
   }
 
   try {
+    await initDb();
     const db = getDb();
     
     // Get all users
@@ -2394,18 +2512,54 @@ app.get("/api/admin/users-data", async (req, res) => {
     // Get all receipts
     const allReceiptsResult = await db.execute(`SELECT * FROM receipts ORDER BY date DESC`);
 
+    // Get synced vaults & studio sessions
+    let vaultRows: any[] = [];
+    try {
+      const vaultRes = await db.execute(`SELECT email_key, user_email, folder_id, sample_count, gear_count, updated_at FROM vault_shares`);
+      vaultRows = vaultRes.rows || [];
+    } catch {}
+
+    let sessionRows: any[] = [];
+    try {
+      const sessRes = await db.execute(`SELECT id, owner_uid, owner_email, title, current_stage, bpm, musical_key, updated_at FROM studio_sessions ORDER BY updated_at DESC`);
+      sessionRows = sessRes.rows || [];
+    } catch {}
+
     // Map data to users
     const usersWithData = usersResult.rows.map((user: any) => {
       const userPurchases = purchasesResult.rows.filter((p: any) => p.uid === user.uid);
       const userReceipts = allReceiptsResult.rows.filter((r: any) => r.uid === user.uid);
       const totalSpent = userPurchases.reduce((sum: number, p: any) => sum + (p.amount_fiat || 0), 0);
+      const emailKey = String(user.email || '').trim().toLowerCase();
+      const dbVault = vaultRows.find((v: any) => String(v.email_key || '').toLowerCase() === emailKey);
+      const memVault = emailKey ? userVaultMemoryStore[emailKey] : undefined;
+      const effectiveVaultFolderId = dbVault?.folder_id || memVault?.folderId || null;
+      const effectiveVaultCount = Number(dbVault?.sample_count ?? memVault?.samples?.length ?? 0);
+      const effectiveVaultUpdatedAt = Number(dbVault?.updated_at ?? memVault?.updatedAt ?? 0) || null;
+      const encodedEmail = user.email ? encodeURIComponent(String(user.email)) : '';
+      const userSessions = sessionRows
+        .filter((s: any) => s.owner_uid === user.uid || String(s.owner_email || '').toLowerCase() === emailKey)
+        .map((s: any) => ({
+          id: String(s.id),
+          title: String(s.title),
+          currentStage: Number(s.current_stage || 1),
+          bpm: Number(s.bpm || 120),
+          musicalKey: String(s.musical_key || ''),
+          updatedAt: Number(s.updated_at || 0),
+        }));
       
       return {
         ...user,
         gear: gearResult.rows.filter((p: any) => p.uid === user.uid),
         purchases: userPurchases,
         receipts: userReceipts,
-        totalSpent
+        totalSpent,
+        vaultCount: effectiveVaultCount,
+        vaultFolderId: effectiveVaultFolderId,
+        vaultShareUrl: encodedEmail ? `/api/vault/share?user=${encodedEmail}` : null,
+        vaultApiTextUrl: encodedEmail ? `/api/vault/share?user=${encodedEmail}&format=text&limit=3000` : null,
+        vaultUpdatedAt: effectiveVaultUpdatedAt,
+        studioSessions: userSessions,
       };
     });
     
@@ -2460,12 +2614,297 @@ app.get("/api/admin/users-data", async (req, res) => {
   }
 });
 
-app.post("/api/admin/clear-user-receipts", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = req.session?.user?.email;
-  const key = req.query.key;
+// Admin endpoint to inspect a specific user's persistent Studio Session
+app.get("/api/admin/user-session/:id", async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: "Unauthorized access to user session" });
+  }
+  try {
+    await initDb();
+    const result = await getDb().execute({
+      sql: `SELECT * FROM studio_sessions WHERE id = ? LIMIT 1`,
+      args: [req.params.id]
+    });
+    const row: any = result.rows?.[0];
+    if (!row) return res.status(404).json({ error: "Studio session not found" });
+    return res.json({ session: JSON.parse(String(row.session_json)) });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
 
-  if ((!userEmail || !authorizedEmails.includes(userEmail)) && key !== process.env.MASTER_KEY) {
+// Studio DSP Engine: Exact ffmpeg EBU R128 + 7-Band Spectral + Phase + BPM/Key analysis
+app.post("/api/studio/analyze-audio", async (req, res) => {
+  try {
+    const { fileName, audioBase64, explicitRole } = req.body || {};
+    if (!fileName || !audioBase64 || typeof audioBase64 !== "string") {
+      return res.status(400).json({ error: "fileName and audioBase64 are required" });
+    }
+    const cleanB64 = audioBase64.includes(",") ? audioBase64.split(",")[1] : audioBase64;
+    const buf = Buffer.from(cleanB64, "base64");
+    const metrics = await analyzeAudioFileWithFfmpeg(buf, String(fileName), explicitRole);
+    return res.json({ metrics });
+  } catch (err: any) {
+    console.error("[STUDIO DSP] analyze-audio error:", err);
+    return res.status(500).json({ error: err.message || "Audio analysis failed" });
+  }
+});
+
+// Studio Pre-Master Gain-Trim Planner
+app.post("/api/studio/trim-plan", (req, res) => {
+  try {
+    const { stems = [], references = [], curveMode = "balanced_pop" } = req.body || {};
+    const trimPlan = buildPreMasterTrimPlan(stems, references, curveMode);
+    return res.json({ trimPlan });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || "Failed to build trim plan" });
+  }
+});
+
+// Persistent Studio Sessions CRUD (owner or Admin only)
+app.get("/api/studio/sessions", async (req, res) => {
+  try {
+    await initDb();
+    const sessionEmail = typeof req.session?.user?.email === "string" ? req.session.user.email.trim().toLowerCase() : "";
+    const isAdmin = isAdminRequest(req);
+    const targetEmail = (isAdmin && typeof req.query.user === "string" && req.query.user.trim())
+      ? req.query.user.trim().toLowerCase()
+      : sessionEmail;
+
+    if (!targetEmail) {
+      return res.status(401).json({ error: "Sign in required to load Studio Sessions" });
+    }
+
+    const resDb = await getDb().execute({
+      sql: `SELECT id, title, current_stage, bpm, musical_key, session_json, updated_at, created_at FROM studio_sessions WHERE LOWER(owner_email) = LOWER(?) ORDER BY updated_at DESC LIMIT 30`,
+      args: [targetEmail]
+    });
+    const sessions = (resDb.rows || []).map((r: any) => JSON.parse(String(r.session_json)));
+    return res.json({ sessions });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/studio/sessions", async (req, res) => {
+  try {
+    await initDb();
+    const sessionUser = req.session?.user;
+    const sessionEmail = typeof sessionUser?.email === "string" ? sessionUser.email.trim().toLowerCase() : "";
+    const isAdmin = isAdminRequest(req);
+    const payload = req.body?.session;
+    if (!payload || !payload.id) {
+      return res.status(400).json({ error: "session object with id is required" });
+    }
+
+    const ownerEmail = String(payload.ownerEmail || sessionEmail || "").trim().toLowerCase();
+    if (!ownerEmail) {
+      return res.status(401).json({ error: "Sign in required to save Studio Sessions" });
+    }
+    if (!isAdmin && sessionEmail && sessionEmail !== ownerEmail) {
+      return res.status(403).json({ error: "Forbidden: Cannot save session for another user" });
+    }
+
+    const now = Date.now();
+    const normalized = {
+      ...payload,
+      ownerEmail,
+      ownerUid: payload.ownerUid || sessionUser?.uid || "",
+      updatedAt: now,
+      createdAt: payload.createdAt || now,
+    };
+
+    await getDb().execute({
+      sql: `
+        INSERT INTO studio_sessions (id, owner_uid, owner_email, title, current_stage, bpm, musical_key, session_json, updated_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          current_stage = excluded.current_stage,
+          bpm = excluded.bpm,
+          musical_key = excluded.musical_key,
+          session_json = excluded.session_json,
+          updated_at = excluded.updated_at
+      `,
+      args: [
+        normalized.id,
+        normalized.ownerUid || null,
+        ownerEmail,
+        normalized.title || "Untitled Studio Session",
+        Number(normalized.currentStage || 1),
+        Number(normalized.bpm || 120),
+        normalized.musicalKey || "",
+        JSON.stringify(normalized),
+        now,
+        normalized.createdAt
+      ]
+    });
+
+    return res.json({ success: true, session: normalized });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete("/api/studio/sessions/:id", async (req, res) => {
+  try {
+    await initDb();
+    const sessionEmail = typeof req.session?.user?.email === "string" ? req.session.user.email.trim().toLowerCase() : "";
+    const isAdmin = isAdminRequest(req);
+    if (!sessionEmail && !isAdmin) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    if (isAdmin) {
+      await getDb().execute({ sql: `DELETE FROM studio_sessions WHERE id = ?`, args: [req.params.id] });
+    } else {
+      await getDb().execute({
+        sql: `DELETE FROM studio_sessions WHERE id = ? AND LOWER(owner_email) = LOWER(?)`,
+        args: [req.params.id, sessionEmail]
+      });
+    }
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Learned Binary Plugin Preset Schemas (.vst3preset / .ffp / 1-Time Rack Scanner)
+app.get("/api/presets/schemas", async (req, res) => {
+  try {
+    await initDb();
+    const sessionEmail = typeof req.session?.user?.email === "string" ? req.session.user.email.trim().toLowerCase() : "";
+    const targetEmail = typeof req.query.user === "string" && isAdminRequest(req)
+      ? req.query.user.trim().toLowerCase()
+      : sessionEmail;
+
+    const rows = targetEmail
+      ? (await getDb().execute({
+          sql: `SELECT * FROM plugin_preset_schemas WHERE LOWER(owner_email) = LOWER(?) OR owner_email = 'global' ORDER BY updated_at DESC`,
+          args: [targetEmail]
+        })).rows
+      : (await getDb().execute(`SELECT * FROM plugin_preset_schemas WHERE owner_email = 'global' ORDER BY updated_at DESC`)).rows;
+
+    const schemas = (rows || []).map((r: any) => ({
+      id: String(r.id),
+      ownerEmail: String(r.owner_email),
+      pluginName: String(r.plugin_name),
+      vendor: r.vendor ? String(r.vendor) : undefined,
+      vst3Cid: r.vst3_cid ? String(r.vst3_cid) : undefined,
+      presetExt: String(r.preset_ext),
+      paramCount: Number(r.param_count || 0),
+      parameters: JSON.parse(String(r.parameters_json || "[]")),
+      driveFileId: r.drive_file_id ? String(r.drive_file_id) : undefined,
+      updatedAt: Number(r.updated_at || Date.now()),
+    }));
+    return res.json({ schemas });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/presets/schemas", async (req, res) => {
+  try {
+    await initDb();
+    const sessionEmail = typeof req.session?.user?.email === "string" ? req.session.user.email.trim().toLowerCase() : "";
+    const { fileName, binaryBase64, schemas: scannedSchemas, driveFileId } = req.body || {};
+    const ownerEmail = sessionEmail || (typeof req.body?.ownerEmail === "string" ? req.body.ownerEmail.trim().toLowerCase() : "");
+    if (!ownerEmail) {
+      return res.status(401).json({ error: "Sign in required to save preset schemas" });
+    }
+
+    const records: any[] = [];
+    if (Array.isArray(scannedSchemas)) {
+      for (const s of scannedSchemas) {
+        if (s?.pluginName) records.push(s);
+      }
+    } else if (binaryBase64 && fileName) {
+      const cleanB64 = String(binaryBase64).includes(",") ? String(binaryBase64).split(",")[1] : String(binaryBase64);
+      const bin = Buffer.from(cleanB64, "base64");
+      const parsed = inspectPresetBinary(new Uint8Array(bin), String(fileName));
+      records.push(parsed);
+    } else {
+      return res.status(400).json({ error: "Provide either (fileName + binaryBase64) or scanned schemas array" });
+    }
+
+    const now = Date.now();
+    for (const rec of records) {
+      const recId = `${ownerEmail}::${(rec.vst3Cid || rec.pluginName).toLowerCase().replace(/[^a-z0-9_]+/g, "_")}`;
+      await getDb().execute({
+        sql: `
+          INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, drive_file_id, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            plugin_name = excluded.plugin_name,
+            vendor = excluded.vendor,
+            vst3_cid = excluded.vst3_cid,
+            preset_ext = excluded.preset_ext,
+            param_count = excluded.param_count,
+            parameters_json = excluded.parameters_json,
+            drive_file_id = COALESCE(excluded.drive_file_id, plugin_preset_schemas.drive_file_id),
+            updated_at = excluded.updated_at
+        `,
+        args: [
+          recId,
+          ownerEmail,
+          rec.pluginName,
+          rec.vendor || null,
+          rec.vst3Cid || null,
+          rec.presetExt || ".vst3preset",
+          Number(rec.paramCount || (rec.parameters?.length || 0)),
+          JSON.stringify(rec.parameters || []),
+          rec.driveFileId || driveFileId || null,
+          now
+        ]
+      });
+    }
+
+    return res.json({ success: true, savedCount: records.length, schemas: records });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Download BeatGangsta Rack VST3/AU Cross-Platform Source + Build Package (Windows / macOS Universal / Linux)
+app.get("/api/presets/vst3-bridge-bundle", async (_req, res) => {
+  try {
+    const bridgeDir = path.join(process.cwd(), "daw-bridge", "beatgangsta-rack-vst3");
+    if (!fs.existsSync(bridgeDir)) {
+      return res.status(404).json({ error: "BeatGangsta Rack bridge source not found" });
+    }
+    const { default: JSZip } = await import("jszip");
+    const zip = new JSZip();
+
+    const addDirToZip = (dirPath: string, zipFolder: any) => {
+      const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      for (const entry of entries) {
+        const full = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "build" || entry.name === ".git") continue;
+          addDirToZip(full, zipFolder.folder(entry.name));
+        } else {
+          zipFolder.file(entry.name, fs.readFileSync(full));
+        }
+      }
+    };
+
+    const rootFolder = zip.folder("BeatGangsta_Rack_VST3_Win_Mac_Linux");
+    addDirToZip(bridgeDir, rootFolder);
+
+    const buf = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="BeatGangsta_Rack_VST3_Win_Mac_Linux.zip"'
+    );
+    return res.send(buf);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || "Failed to bundle VST3 bridge" });
+  }
+});
+
+app.post("/api/admin/clear-user-receipts", async (req, res) => {
+  if (!isAdminRequest(req)) {
     return res.status(403).json({ error: "Unauthorized access to clear receipts" });
   }
 
@@ -2489,11 +2928,7 @@ app.post("/api/admin/clear-user-receipts", async (req, res) => {
 });
 
 app.post("/api/admin/update-credits", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = req.session?.user?.email;
-  const key = req.query.key;
-
-  if ((!userEmail || !authorizedEmails.includes(userEmail)) && key !== process.env.MASTER_KEY) {
+  if (!isAdminRequest(req)) {
     return res.status(403).json({ error: "Unauthorized access to update credits" });
   }
 
@@ -2520,11 +2955,7 @@ app.post("/api/admin/update-credits", async (req, res) => {
 });
 
 app.post("/api/admin/create-placeholder-user", async (req, res) => {
-  const authorizedEmails = ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'];
-  const userEmail = req.session?.user?.email;
-  const key = req.query.key;
-
-  if ((!userEmail || !authorizedEmails.includes(userEmail)) && key !== process.env.MASTER_KEY) {
+  if (!isAdminRequest(req)) {
     return res.status(403).json({ error: "Unauthorized access to create placeholder user" });
   }
 
@@ -2696,6 +3127,56 @@ if (process.env.NODE_ENV !== 'production') {
     } catch (err: any) {
       console.error("Error generating Google Auth URL:", err);
       res.status(500).json({ error: "Failed to generate authentication URL", details: err.message });
+    }
+  });
+
+  // Desktop / VST3 Loopback Google OAuth Entry Point
+  app.get("/api/auth/vst/start", async (req, res) => {
+    try {
+      const callbackUrl = String(req.query.callback || "").trim();
+      if (!callbackUrl || !isValidLoopbackCallbackUrl(callbackUrl)) {
+        return res.status(400).send("Invalid VST loopback callback URL (must be http://127.0.0.1:<port> or http://localhost:<port>).");
+      }
+
+      const { clientId, clientSecret } = getGoogleCredentials();
+      if (!clientId || !clientSecret) {
+        return res.status(500).send("Google OAuth credentials are not configured on BeatGangsta.");
+      }
+
+      await initDb();
+      const db = getDb();
+      const state = `vst_${crypto.randomBytes(16).toString('hex')}`;
+      const now = Date.now();
+
+      await db.execute({
+        sql: `INSERT OR REPLACE INTO oauth_states (state, created_at) VALUES (?, ?)`,
+        args: [state, now]
+      });
+      await db.execute({
+        sql: `INSERT OR REPLACE INTO vst_oauth_pending (state, callback_url, created_at) VALUES (?, ?, ?)`,
+        args: [state, callbackUrl, now]
+      });
+
+      const redirectUri = getRedirectUri(req);
+      const scope = [
+        'https://www.googleapis.com/auth/userinfo.profile',
+        'https://www.googleapis.com/auth/userinfo.email',
+        'https://www.googleapis.com/auth/drive',
+        'https://www.googleapis.com/auth/drive.file'
+      ].join(' ');
+
+      const params = new URLSearchParams();
+      params.set('state', state);
+      params.set('client_id', clientId);
+      params.set('redirect_uri', redirectUri);
+      params.set('response_type', 'code');
+      params.set('scope', scope);
+      params.set('access_type', 'offline');
+      params.set('prompt', 'consent');
+
+      return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+    } catch (err: any) {
+      return res.status(500).send(`Failed to initiate VST Google sign-in: ${err.message}`);
     }
   });
 
@@ -2904,10 +3385,19 @@ if (process.env.NODE_ENV !== 'production') {
       // Ensure DB is ready
       await initDb();
 
-      // 1. Check for placeholder merger
+      // Resolve canonical UID by email first so Web (Firebase) and VST (Google OAuth) share the exact same account & Gear Rack
       const db = getDb();
+      const existingByEmailRes = await db.execute({
+        sql: `SELECT uid FROM users WHERE LOWER(email) = LOWER(?) AND uid NOT LIKE 'placeholder:%' LIMIT 1`,
+        args: [userInfo.email]
+      });
+      const canonicalUid = existingByEmailRes.rows.length > 0
+        ? String(existingByEmailRes.rows[0].uid)
+        : String(userInfo.id);
+
+      // 1. Check for placeholder merger
       const placeholderResult = await db.execute({
-        sql: `SELECT uid, credits FROM users WHERE email = ? AND uid LIKE 'placeholder:%'`,
+        sql: `SELECT uid, credits FROM users WHERE LOWER(email) = LOWER(?) AND uid LIKE 'placeholder:%'`,
         args: [userInfo.email]
       });
 
@@ -2927,20 +3417,20 @@ if (process.env.NODE_ENV !== 'production') {
         await db.execute({
           sql: `INSERT INTO users (uid, email, name, photo, credits) VALUES (?, ?, ?, ?, ?) 
                 ON CONFLICT(uid) DO UPDATE SET email = ?, name = ?, photo = ?, credits = credits + ?`,
-          args: [userInfo.id, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry]
+          args: [canonicalUid, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry, userInfo.email, userInfo.name, userInfo.picture, creditsToCarry]
         });
       } else {
         // Normal upsert
         await db.execute({
           sql: `INSERT INTO users (uid, email, name, photo) VALUES (?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET email = ?, name = ?, photo = ?`,
-          args: [userInfo.id, userInfo.email, userInfo.name, userInfo.picture, userInfo.email, userInfo.name, userInfo.picture]
+          args: [canonicalUid, userInfo.email, userInfo.name, userInfo.picture, userInfo.email, userInfo.name, userInfo.picture]
         });
       }
 
       // 1.5 Promo credits logic
       const promoCheck = await db.execute({
         sql: `SELECT promo_bonus_received FROM users WHERE uid = ?`,
-        args: [userInfo.id]
+        args: [canonicalUid]
       });
       const promoBonusReceived = promoCheck.rows[0]?.promo_bonus_received === 1 || promoCheck.rows[0]?.promo_bonus_received === true;
 
@@ -2954,21 +3444,21 @@ if (process.env.NODE_ENV !== 'production') {
         if (Number(promoCount) < 10) {
           await db.execute({
             sql: `UPDATE users SET credits = credits + 500, promo_bonus_received = TRUE WHERE uid = ?`,
-            args: [userInfo.id]
+            args: [canonicalUid]
           });
           justReceivedPromo = true;
           
           await db.execute({
             sql: `INSERT INTO purchases (id, uid, provider, amount_fiat, currency, pay_currency, credits_awarded, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            args: [`promo_${Date.now()}`, userInfo.id, 'promo', 0, 'USD', 'USD', 500, 'finished']
+            args: [`promo_${Date.now()}`, canonicalUid, 'promo', 0, 'USD', 'USD', 500, 'finished']
           });
         }
       }
 
-      // 2. Fetch the full user record (to get credits, role, terms_accepted, purchased_stem_slots)
+      // Fetch the full user record (to get credits, role, terms_accepted, purchased_stem_slots)
       const userResult = await getDb().execute({
         sql: `SELECT terms_accepted, credits, role, purchased_stem_slots FROM users WHERE uid = ?`,
-        args: [userInfo.id]
+        args: [canonicalUid]
       });
 
       const dbUser = userResult.rows[0];
@@ -2979,7 +3469,7 @@ if (process.env.NODE_ENV !== 'production') {
 
       const syncToken = crypto.randomBytes(32).toString('hex');
       const sessionUser = {
-        uid: userInfo.id,
+        uid: canonicalUid,
         email: userInfo.email,
         name: userInfo.name,
         photo: userInfo.picture,
@@ -2996,6 +3486,70 @@ if (process.env.NODE_ENV !== 'production') {
         token_type: tokens.token_type,
         expiry_date: Date.now() + (tokens.expires_in * 1000)
       };
+
+      // Persist Google Drive OAuth tokens for this user (shared across Web & BeatGangsta Rack VST3)
+      await db.execute({
+        sql: `
+          INSERT INTO user_drive_tokens (uid, email, access_token, refresh_token, expiry_date, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(uid) DO UPDATE SET
+            email = excluded.email,
+            access_token = excluded.access_token,
+            refresh_token = COALESCE(excluded.refresh_token, user_drive_tokens.refresh_token),
+            expiry_date = excluded.expiry_date,
+            updated_at = excluded.updated_at
+        `,
+        args: [
+          canonicalUid,
+          userInfo.email,
+          minimalTokens.access_token || null,
+          minimalTokens.refresh_token || null,
+          Number(minimalTokens.expiry_date || Date.now() + 3500_000),
+          Date.now()
+        ]
+      }).catch((e: any) => console.warn("[AUTH] Drive token persist warning:", e));
+
+      // Check if this Google OAuth login originated from BeatGangsta Rack VST3/AU loopback flow
+      if (stateStr && stateStr.startsWith("vst_")) {
+        const vstPending = await db.execute({
+          sql: `SELECT callback_url FROM vst_oauth_pending WHERE state = ? LIMIT 1`,
+          args: [stateStr]
+        });
+        if (vstPending.rows && vstPending.rows.length > 0) {
+          const cbUrl = String(vstPending.rows[0].callback_url || "");
+          await db.execute({ sql: `DELETE FROM vst_oauth_pending WHERE state = ?`, args: [stateStr] }).catch(() => {});
+          if (isValidLoopbackCallbackUrl(cbUrl)) {
+            const vstToken = crypto.randomBytes(32).toString('hex');
+            const nowTs = Date.now();
+            await db.execute({
+              sql: `
+                INSERT INTO vst_sessions (token, uid, email, name, photo, role, google_access_token, google_refresh_token, google_expiry, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              `,
+              args: [
+                vstToken,
+                canonicalUid,
+                userInfo.email,
+                userInfo.name || userInfo.email,
+                userInfo.picture || "",
+                role,
+                minimalTokens.access_token || null,
+                minimalTokens.refresh_token || null,
+                Number(minimalTokens.expiry_date || nowTs + 3500_000),
+                nowTs,
+                nowTs
+              ]
+            });
+
+            const cbTarget = new URL(cbUrl);
+            cbTarget.searchParams.set("token", vstToken);
+            cbTarget.searchParams.set("email", userInfo.email);
+            cbTarget.searchParams.set("name", userInfo.name || userInfo.email);
+            cbTarget.searchParams.set("isAdmin", isAdminEmailAddress(userInfo.email) ? "1" : "0");
+            return res.redirect(cbTarget.toString());
+          }
+        }
+      }
 
       // Set session directly for top-level windows
       if (req.session) {
@@ -3015,6 +3569,7 @@ if (process.env.NODE_ENV !== 'production') {
       // Fire and forget cleanup
       getDb().execute(`DELETE FROM pending_sessions WHERE created_at < datetime('now', '-10 minutes')`).catch(console.error);
       getDb().execute(`DELETE FROM oauth_states WHERE created_at < datetime('now', '-10 minutes')`).catch(console.error);
+      getDb().execute(`DELETE FROM vst_oauth_pending WHERE created_at < ?`, [Date.now() - 15 * 60 * 1000]).catch(() => {});
 
       // Determine target origin for postMessage
       // Use '*' to ensure delivery across subdomains (e.g. beatgangsta.com vs www.beatgangsta.com)
@@ -3249,6 +3804,21 @@ if (process.env.NODE_ENV !== 'production') {
             expiry_date: Date.now() + (55 * 60 * 1000)
           };
         }
+      }
+
+      if (accessToken) {
+        await db.execute({
+          sql: `
+            INSERT INTO user_drive_tokens (uid, email, access_token, expiry_date, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(uid) DO UPDATE SET
+              email = excluded.email,
+              access_token = excluded.access_token,
+              expiry_date = excluded.expiry_date,
+              updated_at = excluded.updated_at
+          `,
+          args: [canonicalUid, userInfo.email, accessToken, Date.now() + (55 * 60 * 1000), Date.now()]
+        }).catch(() => {});
       }
 
       return res.json({ success: true, user: sessionUser });
@@ -4498,7 +5068,7 @@ if (process.env.NODE_ENV !== 'production') {
       return res.status(401).json({ error: "Not authenticated" });
     }
 
-    if (req.session.user.role !== 'admin') {
+    if (!isAdminEmailAddress(req.session.user.email)) {
       return res.status(403).json({ error: "Forbidden: Admins only" });
     }
 
@@ -5018,10 +5588,7 @@ if (process.env.NODE_ENV !== 'production') {
 
   app.post("/api/vst-cache/clear", async (req, res) => {
     try {
-      const authorizedEmails = ['coldestconcept@gmail.com', 'recogniizemiracles@gmail.com', 'recognizemiracles@gmail.com'];
-      const userEmail = req.session?.user?.email || req.body.email;
-
-      if (!userEmail || !authorizedEmails.includes(userEmail.toLowerCase().trim())) {
+      if (!isAdminRequest(req)) {
         return res.status(403).json({ error: "Unauthorized access: admin privileges required to wipe AI VST Cache" });
       }
 
@@ -5184,11 +5751,25 @@ if (process.env.NODE_ENV !== 'production') {
   });
 
   // Spotlight Presets (max 20 per user strict enforcement)
+  const ensureSpotlightPresetsTable = async () => {
+    const client = getDb();
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS spotlight_presets (
+        id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        preset_name TEXT NOT NULL,
+        plugins TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    return client;
+  };
+
   app.get("/api/spotlight-presets/load", async (req, res) => {
     try {
       const { uid } = req.query;
       if (!uid) return res.status(400).json({ error: "UID is required" });
-      const client = await getDb();
+      const client = await ensureSpotlightPresetsTable();
       if (!client) return res.status(500).json({ error: "Database not available" });
       const result = await client.execute({
         sql: `SELECT * FROM spotlight_presets WHERE uid = ? ORDER BY created_at DESC`,
@@ -5213,7 +5794,7 @@ if (process.env.NODE_ENV !== 'production') {
       if (!uid || !presetName || !Array.isArray(plugins)) {
         return res.status(400).json({ error: "Invalid request parameters" });
       }
-      const client = await getDb();
+      const client = await ensureSpotlightPresetsTable();
       if (!client) return res.status(500).json({ error: "Database not available" });
 
       const countRes = await client.execute({
@@ -5242,7 +5823,7 @@ if (process.env.NODE_ENV !== 'production') {
     try {
       const { uid, id } = req.body;
       if (!uid || !id) return res.status(400).json({ error: "Invalid parameters" });
-      const client = await getDb();
+      const client = await ensureSpotlightPresetsTable();
       if (!client) return res.status(500).json({ error: "Database not available" });
       await client.execute({
         sql: `DELETE FROM spotlight_presets WHERE id = ? AND uid = ?`,
@@ -5808,6 +6389,9 @@ if (process.env.NODE_ENV !== 'production') {
 
 
 app.get("/api/admin/diagnostics", (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: "Unauthorized access to diagnostics" });
+  }
   try {
     const logPath = path.join(process.cwd(), "dawproject_debug.log");
     if (!fs.existsSync(logPath)) {
@@ -6616,6 +7200,20 @@ app.get(["/api/download-midi/:filename", "/api/download-zip/:filename"], (req, r
   } else {
     res.status(404).send("File not found");
   }
+});
+
+// Register BeatGangsta Rack VST3 / AU Cloud Bridge Routes
+registerVstBridgeRoutes(app, {
+  getDb,
+  initDb,
+  getGoogleCredentials,
+  isAdminEmailAddress,
+  isAdminRequest,
+  userVaultMemoryStore,
+  saveVaultToDb,
+  loadVaultFromDb,
+  saveVaultCacheToDisk,
+  sanitizeVaultSample,
 });
 
 // Catch-all for undefined API routes

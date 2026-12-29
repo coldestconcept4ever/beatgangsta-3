@@ -1,11 +1,11 @@
 import { BeatRecipe, DrumOneShotCategory, SampleVaultItem } from '../types';
-import { DEFAULT_COSMOS_FACTORY_SAMPLES } from '../components/SampleVaultModal';
+import { DEFAULT_VAULT_FACTORY_SAMPLES } from '../components/SampleVaultModal';
 
 const VAULT_STORAGE_KEY = 'bg_sample_vault_items';
 
 /**
  * Reads the user's live Sample Vault from localStorage (`bg_sample_vault_items`),
- * falling back to DEFAULT_COSMOS_FACTORY_SAMPLES only when the vault is empty.
+ * falling back to DEFAULT_VAULT_FACTORY_SAMPLES only when the vault is empty.
  */
 export function getActiveSampleVaultItems(userVault?: SampleVaultItem[]): SampleVaultItem[] {
   if (Array.isArray(userVault) && userVault.length > 0) {
@@ -24,7 +24,7 @@ export function getActiveSampleVaultItems(userVault?: SampleVaultItem[]): Sample
       // Ignore malformed storage and fall through to factory defaults
     }
   }
-  return DEFAULT_COSMOS_FACTORY_SAMPLES;
+  return DEFAULT_VAULT_FACTORY_SAMPLES;
 }
 
 const CATEGORY_ORDER: DrumOneShotCategory[] = [

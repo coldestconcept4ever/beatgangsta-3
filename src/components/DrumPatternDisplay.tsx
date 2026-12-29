@@ -5,7 +5,7 @@ import { Download, Music, Play, Square, Sparkles, Volume2, CheckCircle2, Sliders
 import { generateAudioLoop, generateDrumMidiBaseData } from '../utils/midiGenerator';
 import { playMidiPreview, stopMidiPreview, initAudio } from '../utils/midiPlayer';
 import { useTranslation } from 'react-i18next';
-import { DEFAULT_COSMOS_FACTORY_SAMPLES } from './SampleVaultModal';
+import { DEFAULT_VAULT_FACTORY_SAMPLES } from './SampleVaultModal';
 import { matchBeatKitFromVault, MatchedBeatKit } from '../utils/songKitMatcher';
 import { playVaultOneShot, stopAllVaultAudio } from '../utils/oneShotAudioPlayer';
 
@@ -164,14 +164,14 @@ export const DrumPatternDisplay: React.FC<DrumPatternDisplayProps> = ({ patterns
   const [isPlaying, setIsPlaying] = useState(false);
   const [playingOneShotId, setPlayingOneShotId] = useState<string | null>(null);
 
-  // Load user's Sample Vault items (with fallback to Cosmos factory samples)
+  // Load user's Sample Vault items (with fallback to factory defaults)
   const vaultSamples: SampleVaultItem[] = useMemo(() => {
     try {
       const saved = localStorage.getItem('bg_sample_vault_items');
       const parsed = saved ? JSON.parse(saved) : [];
-      return parsed && parsed.length > 0 ? parsed : DEFAULT_COSMOS_FACTORY_SAMPLES;
+      return parsed && parsed.length > 0 ? parsed : DEFAULT_VAULT_FACTORY_SAMPLES;
     } catch {
-      return DEFAULT_COSMOS_FACTORY_SAMPLES;
+      return DEFAULT_VAULT_FACTORY_SAMPLES;
     }
   }, []);
 

@@ -24,7 +24,7 @@ import { runPitchNetExactRemakePipeline } from './utils/exactRemakePipeline';
 import { shouldUsePitchNetRemakePipeline } from './utils/exactRemakeHelpers';
 import { getSampleVaultPromptExamples } from './utils/sampleVaultSanitizer';
 import { safeSetItem, safeSetJson, saveHistorySafely, saveVaultSafely, saveCritiquesSafely, stripHeavyBlobsFromRecipe } from './utils/storageUtils';
-import { signInWithFirebasePopupOnly, syncFirebaseSessionWithServer, logout as firebaseLogout } from './lib/firebaseAuth';
+import { signInWithFirebasePopupOnly, syncFirebaseSessionWithServer, logout as firebaseLogout, ADMIN_EMAILS, isAdminEmail } from './lib/firebaseAuth';
 
 import { AvianField } from './components/RavenField';
 import { PluginCard } from './components/PluginCard';
@@ -67,6 +67,7 @@ import { UadDatabaseViewer } from './components/UadDatabaseViewer';
 import { JSFXAutomationChains } from './components/JSFXAutomationChains';
 import { XpandDatabaseViewer } from './components/XpandDatabaseViewer';
 import { AdminDashboard } from './components/AdminDashboard';
+import { StudioWorkflowPanel } from './components/StudioWorkflowPanel';
 import { BetaApplicationModal } from './components/BetaApplicationModal';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
@@ -1016,17 +1017,13 @@ const App: React.FC = () => {
     justSignedInRef.current = justSignedIn;
   }, [justSignedIn]);
 
-  const authorizedEmails = useMemo(() => [
-    'coldestconcept@gmail.com',
-    'recognizemiracles@gmail.com',
-    'ruhedramarkprod@gmail.com'
-  ], []);
+  const authorizedEmails = useMemo(() => [...ADMIN_EMAILS], []);
 
   const stemsLimit = useMemo(() => {
     if (!user) return 10;
-    if (authorizedEmails.includes(user.email)) return 30;
+    if (isAdminEmail(user.email)) return 30;
     return Math.min(30, 10 + (user.purchasedStemSlots || 0));
-  }, [user, authorizedEmails]);
+  }, [user]);
 
   useEffect(() => {
     setStems(prev => {
@@ -1064,13 +1061,13 @@ const App: React.FC = () => {
   const [isUpdatingSort, startSortTransition] = useTransition();
 
   const isAdminDashboardAuthorized = useMemo(() => {
-    return user && ['coldestconcept@gmail.com', 'recognizemiracles@gmail.com'].includes(user.email);
+    return isAdminEmail(user?.email);
   }, [user]);
 
   const isMasterAuthorized = useMemo(() => {
     const isEnglish = i18n.language.startsWith('en');
-    return user && authorizedEmails.includes(user.email) && isEnglish;
-  }, [user, i18n.language, authorizedEmails]);
+    return isAdminEmail(user?.email) && isEnglish;
+  }, [user, i18n.language]);
 
   const handleDawProjectImport = async (file: File) => {
     if (!file) return;
@@ -1811,8 +1808,7 @@ The AI was unable to verify these parameters. Please investigate.`;
       }
 
       // Admin direct database purge of analyzed plug-in results
-      const authorizedEmails = ['coldestconcept@gmail.com', 'recogniizemiracles@gmail.com', 'recognizemiracles@gmail.com', 'ruhedramarkprod@gmail.com'];
-      if (user.email && authorizedEmails.includes(user.email.toLowerCase().trim())) {
+      if (isAdminEmail(user.email)) {
         try {
           await fetchWithDetailedError('/api/vst-cache/clear', {
             method: 'POST',
@@ -8027,7 +8023,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       </>
                     )}
 
-                    {(user?.email === 'recognizemiracles@gmail.com' || user?.email === 'coldestconcept@gmail.com') && (
+                    {isAdminEmail(user?.email) && (
                       <button 
                         onClick={() => {
                           setShowXpandDatabase(true);
@@ -9700,7 +9696,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                      <span className="text-4xl text-glow-pulse">📎</span>
                   </div>
                   <h3 className={`text-[12px] font-black uppercase tracking-[0.2em] opacity-80 ${theme === 'coldest' || theme === 'chef-mode' ? 'text-slate-800' : 'text-white'}`}>
-                    {audioMode === 'recipe' ? 'Generate recipe by uploading music files' : audioMode === 'album' ? 'Upload album tracks for cohesive mastering' : audioMode === 'full-midi' ? 'Upload audio to generate full-length MIDI stems & mix guide' : 'Upload music files for suggested improvements'}
+                    {audioMode === 'recipe' ? 'Generate recipe by uploading music files' : audioMode === 'album' ? 'Upload album tracks for cohesive mastering' : audioMode === 'full-midi' ? '6-Stage Interactive Studio Production, Mixing & Mastering Workflow' : 'Upload music files for suggested improvements'}
                   </h3>
                 </div>
 
@@ -9731,7 +9727,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                         audioMode === 'full-midi' ? ut.activeTab : ut.inactiveTab
                       }`}
                     >
-                      <span>Full MIDI Stems</span>
+                      <span>Studio Session (MIDI & Mix)</span>
                     </button>
                     <button
                       id="btn-album-mastering"
@@ -10083,82 +10079,21 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   </div>
                 )}
 
-                {audioMode === 'full-midi' && (
-                  <div className="space-y-3 mb-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${ut.headingText}`}>
-                          Song Duration
-                        </label>
-                        <input
-                          type="text"
-                          value={fullMidiDuration}
-                          onChange={(e) => setFullMidiDuration(e.target.value)}
-                          placeholder="e.g. 2:30"
-                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${ut.inputField}`}
-                        />
-                      </div>
-                      <div>
-                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${ut.headingText}`}>
-                          Musical Key
-                        </label>
-                        <input
-                          type="text"
-                          value={fullMidiKey}
-                          onChange={(e) => setFullMidiKey(e.target.value)}
-                          placeholder="e.g. C# Minor"
-                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${ut.inputField}`}
-                        />
-                      </div>
-                      <div>
-                        <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 block mb-1 ${ut.headingText}`}>
-                          BPM
-                        </label>
-                        <input
-                          type="text"
-                          value={fullMidiBpm}
-                          onChange={(e) => setFullMidiBpm(e.target.value)}
-                          placeholder="e.g. 140"
-                          className={`w-full p-3 rounded-xl text-xs font-medium outline-none border-2 ${ut.inputField}`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Remake Only Toggle inside Full MIDI Stems */}
-                    <div className={`p-4 rounded-2xl border transition-all ${
-                      isExactDuplicate ? ut.accentCard : ut.inactiveCard
-                    }`}>
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-black uppercase tracking-wider">
-                              Remake Only
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setIsExactDuplicate(!isExactDuplicate)}
-                            className={`relative w-12 h-6 rounded-full p-0.5 transition-colors ${
-                              isExactDuplicate ? ut.toggleTrackOn : 'bg-slate-500/50'
-                            }`}
-                            aria-label="Toggle Remake Mode"
-                          >
-                            <div className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                              isExactDuplicate ? 'translate-x-6' : 'translate-x-0'
-                            }`} />
-                          </button>
-                          <span className={`text-[11px] font-black uppercase tracking-wider ${isExactDuplicate ? ut.accentText : 'opacity-50'}`}>
-                            {isExactDuplicate ? 'ON' : 'OFF'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
+                {audioMode === 'full-midi' ? (
+                  <StudioWorkflowPanel
+                    theme={theme}
+                    user={user}
+                    userPlugins={plugins}
+                    analogInstruments={analogInstruments}
+                    analogHardware={analogHardware}
+                    drumKits={drumKits}
+                    dawType={dawType}
+                    onOpenSampleVault={() => setShowSampleVault(true)}
+                    onUpdateRecipeResult={(r) => setRecipes([r])}
+                    onLogReceipt={logReceipt}
+                  />
+                ) : (
+                  <>
                 <div className="flex flex-col gap-2 mb-2">
                   <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 ${ut.headingText}`}>
                     {audioMode === 'album' ? 'Album Theme / Context' : (audioMode === 'critique' ? t('critique_context') : t('vibe_context'))}
@@ -10169,16 +10104,14 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                     placeholder={
                       audioMode === 'album' 
                         ? 'Describe the general vibe of the album...' 
-                        : audioMode === 'full-midi'
-                          ? "Optional vibe or sound-like prompt (e.g. 'recreate to sound like this reference track with punchy 808s, keep my vocals & melody stems, finish missing drums'). Upload 1+ stems or a reference track below."
-                          : (audioMode === 'critique' ? t('critique_context_placeholder', { artist: placeholderArtist }) : t('vibe_context_placeholder', { artist: placeholderArtist }))
+                        : (audioMode === 'critique' ? t('critique_context_placeholder', { artist: placeholderArtist }) : t('vibe_context_placeholder', { artist: placeholderArtist }))
                     }
                     className={`w-full p-4 rounded-2xl text-xs font-medium transition-all outline-none border-2 ${ut.inputField}`}
                     rows={2}
                   />
                 </div>
 
-                {(audioMode === 'critique' || audioMode === 'full-midi') && (
+                {audioMode === 'critique' && (
                   <div className="flex flex-col gap-2 mb-4">
                     <label className={`text-[10px] font-black uppercase tracking-widest opacity-60 ${ut.headingText}`}>
                       Reference Track (Optional)
@@ -10235,10 +10168,10 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   </div>
                 )}
                 
-                {(hasStems || audioMode === 'album' || audioMode === 'full-midi') ? (
+                {(hasStems || audioMode === 'album') ? (
                   <div className="flex flex-col gap-4">
                     <div className="flex justify-between items-center">
-                      <h3 className={`text-sm font-black uppercase tracking-widest ${ut.headingText}`}>{audioMode === 'album' ? 'Album Tracks' : audioMode === 'full-midi' ? 'Your Stems (Upload 1 or More)' : 'Stems'} ({stems.filter(s => s.file).length}/{stemsLimit})</h3>
+                      <h3 className={`text-sm font-black uppercase tracking-widest ${ut.headingText}`}>{audioMode === 'album' ? 'Album Tracks' : 'Stems'} ({stems.filter(s => s.file).length}/{stemsLimit})</h3>
                     </div>
 
                     {((dawType === 'REAPER' || dawType === 'Reaper')) ? (
@@ -10645,7 +10578,7 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                       ))}
                     </div>
                     
-                    {(stems.filter(s => s.file).length > 0 || (audioMode === 'full-midi' && (!!referenceTrackFile || !!referenceTrack.trim()))) && (
+                    {stems.filter(s => s.file).length > 0 && (
                       <button 
                         onClick={() => {
                           if (stems.some(s => s.file)) {
@@ -10657,23 +10590,12 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                         disabled={loading} 
                         className={`w-full py-5 px-6 rounded-3xl font-black text-xs select-none shadow-xl hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:scale-100 flex flex-col items-center justify-center gap-1 mt-2 ${ut.primaryCta}`}
                       >
-                        <span className="text-xl">{audioMode === 'full-midi' ? '🎛️' : '📤'}</span>
+                        <span className="text-xl">📤</span>
                         <span>
                           {audioAnalysisLoading
                             ? (remakePhaseLabel || t('analyzing'))
-                            : audioMode === 'full-midi'
-                              ? (isExactDuplicate
-                                  ? 'Run PitchNet Exact Remake (MIDI + Clean Stems ZIP)'
-                                  : 'Generate Full MIDI Stems & Finish Song')
-                              : 'Analyze Stems'}
+                            : 'Analyze Stems'}
                         </span>
-                        {audioMode === 'full-midi' && !audioAnalysisLoading && (
-                          <span className="text-[10px] font-medium opacity-85">
-                            {isExactDuplicate
-                              ? 'Splits Stems • Removes Bleed & Artifacts • Extracts PitchNet MIDIs • Zero Raw Audio Uploaded'
-                              : 'Matches True BPM & Even Bar Grid • Composes Missing Drums & Stems'}
-                          </span>
-                        )}
                       </button>
                     )}
                   </div>
@@ -10905,11 +10827,13 @@ Provide the exact JSFX plugin name and required sliders/parameters.`;
                   </div>
 
                 )}
+                  </>
+                )}
               </div>
               </div>
               )}
 
-              {!isVerified && (hasStems || audioMode === 'album' || audioMode === 'full-midi') && (
+              {!isVerified && (hasStems || audioMode === 'album') && audioMode !== 'full-midi' && (
                 <div className="flex justify-center mt-4">
                   <div className="flex items-center justify-center overflow-visible" style={{ width: '260px', height: '52px' }}>
                     <div className="cf-turnstile origin-center scale-[0.8]"></div>

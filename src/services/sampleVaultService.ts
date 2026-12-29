@@ -27,15 +27,15 @@ export interface AcousticAnalysisResult {
   peakDb: number;
   isOneShot: boolean;
   rejectionReason?: string;
-  // Waves COSMOS Acoustic Attributes
+  // BeatGangsta Vault Acoustic Attributes
   spectralCentroidHz: number;
   brightnessScore: number; // 0 - 100 (Dark -> Bright Treble)
   dynamicsScore: number;   // 0 - 100 (Smooth -> Punchy Crest)
   spaceScore: number;      // 0 - 100 (Dry/Tight -> Long Tail Reverb)
-  inferredCosmosCategory: DrumOneShotCategory;
+  inferredCategory: DrumOneShotCategory;
 }
 
-export function inferCosmosCategory(
+export function inferVaultCategory(
   fileName: string,
   acousticOrCentroid: Partial<AcousticAnalysisResult> | number,
   argFundamental?: number,
@@ -140,12 +140,12 @@ export function inferCosmosCategory(
     return 'percs';
   }
 
-  // Generic "hat" or "hh" in name: use Cosmos acoustic discriminator (Closed <140ms, Open >=140ms)
+  // Generic "hat" or "hh" in name: use acoustic decay discriminator (Closed <140ms, Open >=140ms)
   if (text.includes('hat') || text.includes('hh')) {
     return decayMs < 140 && durationSeconds < 0.5 ? 'closed_hats' : 'open_hats';
   }
 
-  // 2. Pure Acoustic Fingerprint Classification (Cosmos AI Acoustic Method)
+  // 2. Pure Acoustic Fingerprint Classification
   // High treble zone (>3200 Hz centroid)
   if (spectralCentroidHz >= 3200) {
     if (decayMs < 140 && durationSeconds < 0.45) return 'closed_hats';
@@ -174,6 +174,8 @@ export function inferCosmosCategory(
 
   return 'percs';
 }
+
+export const inferCosmosCategory = inferVaultCategory;
 
 /**
  * Strict One-Shot and Acoustic Feature Extractor
@@ -424,7 +426,7 @@ export async function analyzeOneShotAudio(file: File): Promise<{
 
     const spectralCentroidHz = sumMagnitude > 0 ? Math.round(sumWeightedFreq / sumMagnitude) : 1200;
     
-    // Cosmos Map X-Axis: Brightness (0 = Sub Low Bass 50Hz -> 100 = Sizzling High Treble 12kHz)
+    // Acoustic Map X-Axis: Brightness (0 = Sub Low Bass 50Hz -> 100 = Sizzling High Treble 12kHz)
     const brightnessScore = Math.min(
       100,
       Math.max(0, Math.round(((Math.log10(Math.max(50, spectralCentroidHz)) - Math.log10(50)) / (Math.log10(12000) - Math.log10(50))) * 100))
@@ -435,13 +437,13 @@ export async function analyzeOneShotAudio(file: File): Promise<{
     const crestFactor = peakAbs / Math.max(1e-4, maxEnergy);
     const dynamicsScore = Math.min(100, Math.max(0, Math.round(Math.min(70, crestFactor * 10) + attackBonus)));
 
-    // Cosmos Map Y-Axis: Space / Tail (0 = ultra dry/tight <40ms -> 100 = long tail/reverb >2500ms)
+    // Acoustic Map Y-Axis: Space / Tail (0 = ultra dry/tight <40ms -> 100 = long tail/reverb >2500ms)
     const spaceScore = Math.min(
       100,
       Math.max(0, Math.round(((Math.log10(Math.max(20, decayMs)) - Math.log10(20)) / (Math.log10(3000) - Math.log10(20))) * 100))
     );
 
-    const inferredCosmosCategory = inferCosmosCategory(
+    const inferredCategory = inferVaultCategory(
       file.name,
       spectralCentroidHz,
       fundamentalHz,
@@ -466,7 +468,7 @@ export async function analyzeOneShotAudio(file: File): Promise<{
         brightnessScore,
         dynamicsScore,
         spaceScore,
-        inferredCosmosCategory
+        inferredCategory
       },
       audioBuffer
     };

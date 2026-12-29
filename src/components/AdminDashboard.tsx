@@ -50,6 +50,15 @@ interface GearItem {
   last_modified: string;
 }
 
+interface AdminStudioSessionSummary {
+  id: string;
+  title: string;
+  currentStage: number;
+  bpm: number;
+  musicalKey: string;
+  updatedAt: number;
+}
+
 interface UserData {
   uid: string;
   email: string;
@@ -61,6 +70,12 @@ interface UserData {
   purchases?: Purchase[];
   receipts?: any[];
   totalSpent?: number;
+  vaultCount?: number;
+  vaultFolderId?: string | null;
+  vaultShareUrl?: string | null;
+  vaultApiTextUrl?: string | null;
+  vaultUpdatedAt?: number | null;
+  studioSessions?: AdminStudioSessionSummary[];
 }
 
 export const AdminDashboard = ({ onBack, theme }: { onBack: () => void, theme: string }) => {
@@ -87,6 +102,31 @@ export const AdminDashboard = ({ onBack, theme }: { onBack: () => void, theme: s
   const [isEditingCredits, setIsEditingCredits] = useState(false);
   const [editCreditsValue, setEditCreditsValue] = useState(0);
   const [updatingCredits, setUpdatingCredits] = useState(false);
+  const [copiedVaultUid, setCopiedVaultUid] = useState<string | null>(null);
+  const [inspectedSession, setInspectedSession] = useState<any | null>(null);
+  const [inspectLoadingId, setInspectLoadingId] = useState<string | null>(null);
+
+  const handleCopyVaultUrl = (u: UserData) => {
+    const shareUrl = `${window.location.origin}${u.vaultApiTextUrl || `/api/vault/share?user=${encodeURIComponent(u.email)}&format=text&limit=3000`}`;
+    navigator.clipboard.writeText(shareUrl);
+    setCopiedVaultUid(u.uid);
+    window.setTimeout(() => setCopiedVaultUid(null), 2000);
+  };
+
+  const handleInspectSession = async (sessionId: string) => {
+    setInspectLoadingId(sessionId);
+    try {
+      const masterKey = localStorage.getItem('_master_key_temp') || '';
+      const res = await fetch(`/api/admin/user-session/${encodeURIComponent(sessionId)}?key=${masterKey}`);
+      if (!res.ok) throw new Error('Failed to load Studio Session');
+      const data = await res.json();
+      setInspectedSession(data.session || null);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setInspectLoadingId(null);
+    }
+  };
 
   const handleSaveCredits = async () => {
     if (!selectedUser) return;
@@ -397,11 +437,25 @@ export const AdminDashboard = ({ onBack, theme }: { onBack: () => void, theme: s
                         <p className="text-sm font-black truncate">{u.name}</p>
                         <p className="text-[10px] opacity-50 truncate">{u.email}</p>
                       </div>
-                      <div className="flex flex-col items-end">
+                      <div className="flex flex-col items-end gap-1 shrink-0">
                         <div className="flex items-center gap-0.5 text-yellow-500">
                           <Zap size={10} className="fill-current" />
                           <span className="text-[10px] font-black">{u.credits}</span>
                         </div>
+                        {(u.vaultCount || 0) > 0 && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const masterKey = localStorage.getItem('_master_key_temp') || '';
+                              const targetUrl = `${u.vaultApiTextUrl || `/api/vault/share?user=${encodeURIComponent(u.email)}&format=text&limit=3000`}${masterKey ? `&key=${encodeURIComponent(masterKey)}` : ''}`;
+                              window.open(targetUrl, '_blank', 'noopener,noreferrer');
+                            }}
+                            title={`Admin-Only Vault Manifest (${u.vaultCount} samples)`}
+                            className="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30 text-[9px] font-black tracking-wider hover:bg-sky-500/30"
+                          >
+                            🥁 {u.vaultCount}
+                          </span>
+                        )}
                       </div>
                     </button>
                   ))
@@ -494,6 +548,115 @@ export const AdminDashboard = ({ onBack, theme }: { onBack: () => void, theme: s
                       </>
                     )}
                   </div>
+                </div>
+              </div>
+
+              {/* Admin-Only Sample Vault, Google Drive & Studio Session Inspector */}
+              <div className={`p-5 md:p-6 rounded-[2rem] border ${dashboardTheme.card} space-y-4`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base md:text-lg font-black uppercase tracking-tighter flex items-center gap-2">
+                      <span>Sample Vault & Drive Access</span>
+                      <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                        Admin Only
+                      </span>
+                    </h3>
+                    <p className={`text-[11px] font-medium ${dashboardTheme.textMuted} mt-0.5`}>
+                      {selectedUser.vaultCount || 0} synced one-shots
+                      {selectedUser.vaultUpdatedAt ? ` • Last synced ${new Date(selectedUser.vaultUpdatedAt).toLocaleString()}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`${selectedUser.vaultApiTextUrl || `/api/vault/share?user=${encodeURIComponent(selectedUser.email)}&format=text&limit=3000`}${localStorage.getItem('_master_key_temp') ? `&key=${encodeURIComponent(localStorage.getItem('_master_key_temp') || '')}` : ''}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+                    >
+                      Open Vault Manifest
+                    </a>
+                    {selectedUser.vaultFolderId && (
+                      <a
+                        href={`https://drive.google.com/drive/folders/${selectedUser.vaultFolderId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest transition-all"
+                      >
+                        Open Google Drive Folder
+                      </a>
+                    )}
+                    <button
+                      onClick={() => handleCopyVaultUrl(selectedUser)}
+                      className="px-3.5 py-2 rounded-xl bg-current/10 hover:bg-current/20 text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all"
+                    >
+                      <Copy size={12} />
+                      <span>{copiedVaultUid === selectedUser.uid ? 'Copied ✓' : 'Copy Vault Link'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Studio Sessions Inspector */}
+                <div className="pt-3 border-t border-current/10 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-widest opacity-60">
+                      Active Studio Sessions ({selectedUser.studioSessions?.length || 0})
+                    </span>
+                  </div>
+                  {selectedUser.studioSessions && selectedUser.studioSessions.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {selectedUser.studioSessions.map(sess => (
+                        <div
+                          key={sess.id}
+                          className={`p-3 rounded-2xl border ${dashboardTheme.card} flex items-center justify-between gap-2`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-black uppercase tracking-tight truncate">{sess.title}</p>
+                            <p className="text-[10px] opacity-60 font-medium">
+                              Stage {sess.currentStage}/6 • {sess.bpm} BPM {sess.musicalKey ? `• ${sess.musicalKey}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => handleInspectSession(sess.id)}
+                            className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[9px] font-black uppercase tracking-widest shrink-0"
+                          >
+                            {inspectLoadingId === sess.id ? 'Loading...' : 'Inspect'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] opacity-40 font-medium">No saved Studio Sessions for this producer yet.</p>
+                  )}
+
+                  {inspectedSession && (
+                    <div className="mt-3 p-4 rounded-2xl border border-purple-500/30 bg-purple-500/5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black uppercase tracking-wider text-purple-400">
+                          Session Snapshot: {inspectedSession.title} (Stage {inspectedSession.currentStage}/6)
+                        </span>
+                        <button
+                          onClick={() => setInspectedSession(null)}
+                          className="text-xs opacity-60 hover:opacity-100"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                      <p className="text-[11px] opacity-80">
+                        Stems: {inspectedSession.stems?.length || 0} • References: {inspectedSession.references?.length || 0} • Sub Curve: {inspectedSession.curveMode} • Target Ceiling: {inspectedSession.targetCeilingDbtp} dBTP
+                      </p>
+                      {Array.isArray(inspectedSession.trimPlan) && inspectedSession.trimPlan.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          {inspectedSession.trimPlan.slice(0, 6).map((t: any, idx: number) => (
+                            <div key={idx} className="text-[10px] opacity-75 flex justify-between">
+                              <span className="truncate">{t.fileName} ({t.role})</span>
+                              <span className="font-mono font-bold">Trim {t.recommendedTrimDb > 0 ? `+${t.recommendedTrimDb}` : t.recommendedTrimDb} dB • TMT {t.sslTmtPair}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

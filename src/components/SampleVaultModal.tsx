@@ -4,6 +4,7 @@ import {
   Disc, 
   Play, 
   Square, 
+  Upload,
   UploadCloud, 
   Sparkles, 
   Trash2, 
@@ -63,7 +64,7 @@ import {
   moveDriveFile,
   downloadDriveFileAsBlob,
   getOrCreateDriveFolder,
-  inferCosmosCategory,
+  inferVaultCategory,
   DriveAudioFileMeta,
   DriveFolderScanReport
 } from '../services/sampleVaultService';
@@ -87,7 +88,7 @@ interface SampleVaultModalProps {
   onUpdateUser?: (updated: any) => void;
 }
 
-// Comprehensive theme definitions matching BeatGangsta themes
+// Comprehensive theme definitions aligned cleanly with BeatGangsta CritiqueCard & RecipeCard
 const vaultThemeStyles: Record<string, {
   overlay: string;
   container: string;
@@ -195,449 +196,449 @@ const vaultThemeStyles: Record<string, {
   progressBar: string;
 }> = {
   'coldest': {
-    overlay: 'bg-sky-950/60 backdrop-blur-2xl',
-    container: 'bg-white/35 border-white/60 text-[#0c4a6e] shadow-[0_25px_60px_rgba(2,132,199,0.35),inset_0_1px_2px_rgba(255,255,255,0.8)] backdrop-blur-3xl',
-    headerBg: 'border-b border-white/50 bg-white/45 backdrop-blur-2xl text-[#0c4a6e]',
-    headerBorder: 'border-white/50',
-    discBg: 'bg-white/70 border-white/80 text-sky-600 shadow-sm',
-    titleGradient: 'text-[#0c4a6e]',
-    vipBadge: 'bg-sky-500/20 text-sky-700 border-sky-400/40',
-    subtitle: 'text-[#0369a1]',
-    exportBtn: 'bg-white/50 hover:bg-white/80 border-white/70 text-[#0c4a6e] shadow-sm',
-    closeBtn: 'bg-white/50 hover:bg-white/80 border-white/70 text-[#0c4a6e] shadow-sm',
-    navBg: 'bg-white/40 border-b border-white/50',
-    tabVaultActive: 'bg-sky-500 text-white border-sky-300 shadow-md shadow-sky-500/30 font-black',
-    tabVaultInactive: 'bg-white/40 hover:bg-white/60 text-[#0c4a6e] border-white/60',
-    tabPairingActive: 'bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 text-white shadow-md shadow-sky-500/30 font-black',
-    tabPairingInactive: 'bg-white/40 hover:bg-white/60 text-[#0c4a6e] border-white/60',
-    tabDriveActive: 'bg-blue-600 text-white shadow-md shadow-blue-500/30 font-black',
-    tabDriveInactive: 'bg-white/40 hover:bg-white/60 text-[#0c4a6e] border-white/60',
-    accentText: 'text-[#0c4a6e]',
-    searchInput: 'bg-white/55 border-white/70 text-[#0c4a6e] placeholder:text-[#0c4a6e]/50 focus:border-sky-400 focus:bg-white/75 shadow-inner',
-    searchClearBtn: 'text-[#0c4a6e]/60 hover:text-[#0c4a6e]',
-    quickFilterActive: 'bg-sky-500 border-sky-300 text-white shadow-md scale-105',
-    quickFilterInactive: 'bg-white/45 hover:bg-white/70 border-white/60 text-[#0c4a6e]',
-    toolBtnActive: 'bg-sky-500 text-white border-sky-300 shadow-md shadow-sky-500/30',
-    toolBtnInactive: 'bg-white/45 hover:bg-white/70 text-[#0c4a6e] border-white/60',
-    toolBtnMatchActive: 'bg-gradient-to-r from-purple-500 to-pink-500 text-white border-pink-400 shadow-md',
-    toolBtnMatchInactive: 'bg-white/45 hover:bg-white/70 text-purple-800 border-white/60',
-    toolBtnCopyLink: 'bg-amber-400/30 hover:bg-amber-400/50 text-amber-900 border-amber-400/40 shadow-sm',
+    overlay: 'bg-sky-950/65 backdrop-blur-2xl',
+    container: 'bg-white/95 border-sky-200 text-slate-900 shadow-[0_25px_60px_rgba(2,132,199,0.28)]',
+    headerBg: 'border-b border-sky-100 bg-sky-50/80 text-slate-900',
+    headerBorder: 'border-sky-100',
+    discBg: 'bg-sky-500 border-sky-400 text-white shadow-sm',
+    titleGradient: 'text-slate-900',
+    vipBadge: 'bg-sky-100 text-sky-700 border-sky-200',
+    subtitle: 'text-slate-600',
+    exportBtn: 'bg-white hover:bg-sky-50 border-sky-200 text-slate-800 shadow-sm',
+    closeBtn: 'bg-white hover:bg-sky-50 border-sky-200 text-slate-700 shadow-sm',
+    navBg: 'bg-sky-50/60 border-b border-sky-100',
+    tabVaultActive: 'bg-sky-500 text-white border-sky-400 shadow-md shadow-sky-500/20 font-black',
+    tabVaultInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    tabPairingActive: 'bg-sky-600 text-white shadow-md shadow-sky-500/20 font-black',
+    tabPairingInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    tabDriveActive: 'bg-sky-600 text-white shadow-md shadow-sky-500/20 font-black',
+    tabDriveInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    accentText: 'text-sky-600',
+    searchInput: 'bg-white border-2 border-sky-200 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 shadow-sm',
+    searchClearBtn: 'text-slate-400 hover:text-slate-700',
+    quickFilterActive: 'bg-sky-500 border-sky-400 text-white shadow-md',
+    quickFilterInactive: 'bg-white hover:bg-sky-50 border-sky-200 text-slate-700',
+    toolBtnActive: 'bg-sky-500 text-white border-sky-400 shadow-md',
+    toolBtnInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    toolBtnMatchActive: 'bg-sky-600 text-white border-sky-500 shadow-md',
+    toolBtnMatchInactive: 'bg-white hover:bg-sky-50 text-sky-700 border-sky-200',
+    toolBtnCopyLink: 'bg-sky-100 hover:bg-sky-200 text-sky-800 border-sky-200 shadow-sm',
     toolBtnEnrichActive: 'bg-amber-500 text-black border-amber-400 animate-pulse',
-    toolBtnEnrichInactive: 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-800 border-emerald-500/40',
-    toolUserBadge: 'bg-white/50 border-white/70 text-[#0c4a6e]',
-    tagRibbonBg: 'bg-white/35 border-b border-white/40 text-[#0c4a6e]',
-    tagPillActive: 'bg-sky-500 text-white border-sky-300 shadow-sm font-bold scale-105',
-    tagPillInactive: 'bg-white/45 hover:bg-white/70 text-[#0c4a6e] border-white/60',
-    subBarBg: 'bg-white/40 border-b border-white/40 text-[#0c4a6e]',
-    subBarBorder: 'border-white/40',
-    subBarText: 'text-[#0c4a6e]',
-    dropdownBtn: 'hover:text-sky-600 text-[#0c4a6e]',
-    dropdownMenu: 'bg-white/95 border-white/80 shadow-2xl text-[#0c4a6e] backdrop-blur-2xl',
-    dropdownItemActive: 'bg-sky-500/20 text-sky-800 font-bold',
-    dropdownItemInactive: 'hover:bg-white/60 text-[#0c4a6e]',
-    viewModeActive: 'text-sky-600 bg-white/70 border border-white/80 shadow-sm',
-    viewModeInactive: 'text-[#0c4a6e]/50 hover:text-[#0c4a6e]',
-    sidebarBg: 'bg-white/35 border-r border-white/45 text-[#0c4a6e]',
-    sidebarBorder: 'border-white/45',
-    sidebarHeader: 'border-b border-white/40 text-[#0c4a6e]',
-    sidebarText: 'text-[#0c4a6e]',
-    sidebarSubtext: 'text-[#0369a1]',
+    toolBtnEnrichInactive: 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border-emerald-200',
+    toolUserBadge: 'bg-white border-sky-200 text-slate-700',
+    tagRibbonBg: 'bg-sky-50/40 border-b border-sky-100 text-slate-700',
+    tagPillActive: 'bg-sky-500 text-white border-sky-400 shadow-sm font-black',
+    tagPillInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    subBarBg: 'bg-white border-b border-sky-100 text-slate-800',
+    subBarBorder: 'border-sky-100',
+    subBarText: 'text-slate-800',
+    dropdownBtn: 'hover:text-sky-600 text-slate-800',
+    dropdownMenu: 'bg-white border-sky-200 shadow-2xl text-slate-800',
+    dropdownItemActive: 'bg-sky-100 text-sky-800 font-bold',
+    dropdownItemInactive: 'hover:bg-sky-50 text-slate-700',
+    viewModeActive: 'text-white bg-sky-500 border border-sky-400 shadow-sm',
+    viewModeInactive: 'text-slate-500 bg-white border-sky-200 hover:text-sky-600',
+    sidebarBg: 'bg-sky-50/60 border-r border-sky-100 text-slate-800',
+    sidebarBorder: 'border-sky-100',
+    sidebarHeader: 'border-b border-sky-100 text-slate-800',
+    sidebarText: 'text-slate-800',
+    sidebarSubtext: 'text-slate-600',
     sidebarToggleActive: 'bg-sky-500',
     sidebarToggleInactive: 'bg-slate-300',
-    sidebarStatusCard: 'bg-white/50 border-white/70 text-[#0c4a6e]',
-    mainContentBg: 'bg-white/20 text-[#0c4a6e]',
-    tableHeader: 'bg-white/45 border-b border-white/40 text-[#0c4a6e]/80 font-black',
-    tableRowHover: 'hover:bg-white/50 text-[#0c4a6e]',
-    tableRowPlaying: 'bg-sky-500/20 ring-1 ring-sky-400/50',
-    tableRowDivider: 'divide-white/30',
-    tableCellText: 'text-[#0c4a6e]',
-    tableCellSubtext: 'text-[#0369a1]',
+    sidebarStatusCard: 'bg-white border-sky-200 text-slate-800',
+    mainContentBg: 'bg-slate-50/60 text-slate-900',
+    tableHeader: 'bg-sky-50/70 border-b border-sky-100 text-slate-600 font-black',
+    tableRowHover: 'hover:bg-sky-50/80 text-slate-900',
+    tableRowPlaying: 'bg-sky-100/80 ring-1 ring-sky-400/50',
+    tableRowDivider: 'divide-sky-100',
+    tableCellText: 'text-slate-900',
+    tableCellSubtext: 'text-slate-600',
     playBtnCapsuleLoop: 'bg-emerald-500 hover:bg-emerald-400 text-white shadow-sm',
     playBtnCapsuleHit: 'bg-sky-500 hover:bg-sky-400 text-white shadow-sm',
-    playBtnCapsulePlaying: 'bg-slate-900 text-white ring-2 ring-white scale-105 shadow-md',
-    gridCard: 'bg-white/40 hover:bg-white/60 border-white/60 text-[#0c4a6e] shadow-sm',
-    gridCardPlaying: 'bg-sky-500/25 border-sky-400 ring-2 ring-sky-400/60 shadow-md',
-    waveformBox: 'bg-white/50 border-white/60',
-    galaxyMapBg: 'bg-gradient-to-b from-sky-950/90 via-slate-900 to-black text-white',
-    songMatcherBanner: 'bg-white/45 border-white/60 text-[#0c4a6e] shadow-xl backdrop-blur-2xl',
-    uploadBg: 'bg-white/30 border-b border-white/40',
-    uploadDashed: 'border-sky-300 hover:border-sky-500 bg-white/30 hover:bg-white/45',
-    uploadIcon: 'bg-white/70 text-sky-600',
+    playBtnCapsulePlaying: 'bg-slate-900 text-white ring-2 ring-sky-400 scale-105 shadow-md',
+    gridCard: 'bg-white hover:bg-sky-50/60 border-sky-200 text-slate-900 shadow-sm',
+    gridCardPlaying: 'bg-sky-50 border-sky-500 ring-2 ring-sky-400/50 shadow-md',
+    waveformBox: 'bg-sky-50 border-sky-200',
+    galaxyMapBg: 'bg-gradient-to-b from-slate-950 via-sky-950 to-slate-900 text-white',
+    songMatcherBanner: 'bg-white border-sky-200 text-slate-900 shadow-sm',
+    uploadBg: 'bg-sky-50/70 border-b border-sky-100',
+    uploadDashed: 'border-sky-300 hover:border-sky-500 bg-white hover:bg-sky-50',
+    uploadIcon: 'bg-sky-100 text-sky-600',
     uploadHighlight: 'text-sky-700',
-    catActive: 'bg-sky-500 text-white shadow-md shadow-sky-500/30 scale-105',
-    catInactive: 'bg-white/40 hover:bg-white/60 text-[#0c4a6e] border-white/60',
-    catCountActive: 'bg-black/25 text-white',
-    catCountInactive: 'bg-white/50 text-[#0c4a6e]',
-    card: 'bg-white/40 hover:bg-white/60 border-white/60 text-[#0c4a6e] shadow-sm',
-    cardPlayActive: 'bg-sky-500 text-white border-sky-400 shadow-md scale-105',
-    cardPlayInactive: 'bg-white/60 text-[#0c4a6e] border-white/70 hover:bg-white/80',
-    badgeType: 'bg-sky-500/15 text-sky-700 border-sky-500/30',
-    badgeKey: 'bg-white/50 border-white/60 text-[#0c4a6e]',
-    badgePunch: 'bg-blue-500/15 border-blue-500/30 text-blue-800',
-    pairBtn: 'bg-white/50 hover:bg-white/75 border-white/70 text-[#0c4a6e]',
-    guidanceBtn: 'bg-white/50 hover:bg-white/75 text-[#0c4a6e] border-white/70',
-    tag: 'bg-white/50 text-[#0c4a6e] border-white/60',
-    guidanceDrawer: 'border-t border-white/40 bg-white/40',
-    guidanceCard: 'bg-white/45 border-white/60 text-[#0c4a6e]',
-    pairingSideBg: 'border-r border-white/45 bg-white/25',
-    pairingAnchorCard: 'bg-white/45 border-white/60 text-[#0c4a6e]',
-    pairingChosenCard: 'bg-sky-500/25 border-sky-400 shadow-md text-[#0c4a6e]',
-    pairingUnchosenCard: 'bg-white/35 border-white/50 hover:bg-white/50 text-[#0c4a6e]',
-    auditionPlayer: 'bg-white/45 border-white/60 text-[#0c4a6e]',
-    auditionBtnPlay: 'bg-sky-500 hover:bg-sky-400 text-white font-bold',
-    soloBox: 'bg-white/50 border-white/60',
-    soloActiveBoth: 'bg-sky-500 text-white font-bold',
-    soloActiveA: 'bg-blue-600 text-white font-bold',
+    catActive: 'bg-sky-500 text-white shadow-md shadow-sky-500/20',
+    catInactive: 'bg-white hover:bg-sky-50 text-slate-700 border-sky-200',
+    catCountActive: 'bg-black/20 text-white',
+    catCountInactive: 'bg-sky-100 text-sky-700',
+    card: 'bg-white hover:bg-sky-50/60 border-sky-200 text-slate-900 shadow-sm',
+    cardPlayActive: 'bg-sky-500 text-white border-sky-400 shadow-md',
+    cardPlayInactive: 'bg-sky-100 text-sky-700 border-sky-200 hover:bg-sky-200',
+    badgeType: 'bg-sky-100 text-sky-700 border-sky-200',
+    badgeKey: 'bg-sky-50 border-sky-200 text-sky-800',
+    badgePunch: 'bg-indigo-50 border-indigo-200 text-indigo-700',
+    pairBtn: 'bg-sky-100 hover:bg-sky-200 border-sky-200 text-sky-800',
+    guidanceBtn: 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200',
+    tag: 'bg-sky-50 text-slate-700 border-sky-200',
+    guidanceDrawer: 'border-t border-sky-100 bg-sky-50/70',
+    guidanceCard: 'bg-white border-sky-200 text-slate-800',
+    pairingSideBg: 'border-r border-sky-100 bg-sky-50/50',
+    pairingAnchorCard: 'bg-white border-sky-200 text-slate-900',
+    pairingChosenCard: 'bg-sky-50 border-sky-500 shadow-md text-slate-900',
+    pairingUnchosenCard: 'bg-white border-sky-100 hover:bg-sky-50/60 text-slate-800',
+    auditionPlayer: 'bg-white border-sky-200 text-slate-900',
+    auditionBtnPlay: 'bg-sky-500 hover:bg-sky-600 text-white font-black',
+    soloBox: 'bg-sky-50 border-sky-200',
+    soloActiveBoth: 'bg-sky-500 text-white font-black',
+    soloActiveA: 'bg-sky-600 text-white font-bold',
     soloActiveB: 'bg-indigo-600 text-white font-bold',
-    soloInactive: 'text-[#0c4a6e] hover:text-black',
+    soloInactive: 'text-slate-600 hover:text-slate-900',
     sliderAccent: 'accent-sky-500',
-    boxCard: 'bg-white/40 border-white/60 text-[#0c4a6e]',
-    uadBox: 'bg-white/45 border-white/60 text-[#0c4a6e]',
-    uadCarve: 'bg-white/55 border-white/60 text-[#0c4a6e]',
-    driveContainer: 'bg-white/40 border-white/60 text-[#0c4a6e]',
-    driveInput: 'bg-white/60 border-white/70 text-[#0c4a6e] placeholder:text-[#0c4a6e]/50 focus:border-sky-400',
-    driveBtn: 'bg-sky-500 hover:bg-sky-400 text-white font-bold',
-    driveBtnMove: 'bg-gradient-to-r from-sky-400 via-sky-500 to-blue-600 text-white shadow-md font-black',
-    progressBar: 'bg-gradient-to-r from-sky-400 to-blue-600',
+    boxCard: 'bg-white border-sky-200 text-slate-900',
+    uadBox: 'bg-sky-50/70 border-sky-200 text-slate-900',
+    uadCarve: 'bg-white border-sky-200 text-slate-800',
+    driveContainer: 'bg-white border-sky-200 text-slate-900 shadow-sm',
+    driveInput: 'bg-white border-2 border-sky-200 text-slate-900 placeholder:text-slate-400 focus:border-sky-500',
+    driveBtn: 'bg-sky-500 hover:bg-sky-600 text-white font-black',
+    driveBtnMove: 'bg-sky-500 hover:bg-sky-600 text-white shadow-md font-black',
+    progressBar: 'bg-gradient-to-r from-sky-400 to-cyan-500',
   },
   'crazy-bird': {
-    overlay: 'bg-black/75 backdrop-blur-2xl',
-    container: 'bg-[#140202]/90 border-red-500/35 text-red-50 shadow-[0_25px_60px_rgba(0,0,0,0.85),inset_0_1px_2px_rgba(255,255,255,0.15)] backdrop-blur-3xl',
-    headerBg: 'border-b border-red-500/30 bg-black/55 backdrop-blur-2xl text-red-100',
+    overlay: 'bg-black/80 backdrop-blur-2xl',
+    container: 'bg-[#1a0505]/95 border-red-500/35 text-red-50 shadow-[0_25px_60px_rgba(0,0,0,0.85)]',
+    headerBg: 'border-b border-red-500/30 bg-black/55 text-red-50',
     headerBorder: 'border-red-500/30',
-    discBg: 'bg-black/60 border-red-500/40 text-red-400 shadow-sm',
+    discBg: 'bg-red-600 border-red-400 text-white shadow-sm',
     titleGradient: 'text-white',
     vipBadge: 'bg-red-500/20 text-red-300 border-red-500/40',
-    subtitle: 'text-red-300/80',
+    subtitle: 'text-red-200/80',
     exportBtn: 'bg-black/50 hover:bg-black/70 border-red-500/40 text-red-200 shadow-sm',
-    closeBtn: 'bg-black/50 hover:bg-black/70 border-red-500/40 text-red-300 shadow-sm',
-    navBg: 'bg-black/45 border-b border-red-900/40',
-    tabVaultActive: 'bg-red-600 text-white border-red-400 shadow-md shadow-red-600/30 font-black',
-    tabVaultInactive: 'bg-black/45 hover:bg-black/65 text-red-300 border-red-900/40',
-    tabPairingActive: 'bg-gradient-to-r from-red-600 to-amber-600 text-white shadow-md shadow-red-600/30 font-black',
-    tabPairingInactive: 'bg-black/45 hover:bg-black/65 text-red-300 border-red-900/40',
-    tabDriveActive: 'bg-rose-700 text-white shadow-md shadow-rose-700/30 font-black',
-    tabDriveInactive: 'bg-black/45 hover:bg-black/65 text-rose-300 border-red-900/40',
+    closeBtn: 'bg-black/50 hover:bg-black/70 border-red-500/40 text-red-200 shadow-sm',
+    navBg: 'bg-black/45 border-b border-red-500/25',
+    tabVaultActive: 'bg-red-600 text-white border-red-400 shadow-md shadow-red-600/25 font-black',
+    tabVaultInactive: 'bg-black/45 hover:bg-black/65 text-red-200 border-red-500/25',
+    tabPairingActive: 'bg-red-600 text-white shadow-md font-black',
+    tabPairingInactive: 'bg-black/45 hover:bg-black/65 text-red-200 border-red-500/25',
+    tabDriveActive: 'bg-red-600 text-white shadow-md font-black',
+    tabDriveInactive: 'bg-black/45 hover:bg-black/65 text-red-200 border-red-500/25',
     accentText: 'text-red-400',
-    searchInput: 'bg-black/60 border border-red-500/40 text-white placeholder:text-red-300/40 focus:border-red-400 focus:bg-black/80 shadow-inner',
+    searchInput: 'bg-black/50 border-2 border-red-500/35 text-white placeholder:text-red-200/40 focus:border-red-400 shadow-inner',
     searchClearBtn: 'text-red-300/60 hover:text-white',
-    quickFilterActive: 'bg-red-600 border-red-400 text-white shadow-md scale-105',
+    quickFilterActive: 'bg-red-600 border-red-400 text-white shadow-md',
     quickFilterInactive: 'bg-black/45 hover:bg-black/65 border-red-500/30 text-red-200',
-    toolBtnActive: 'bg-red-600 text-white border-red-400 shadow-md shadow-red-600/30',
+    toolBtnActive: 'bg-red-600 text-white border-red-400 shadow-md',
     toolBtnInactive: 'bg-black/45 hover:bg-black/65 text-red-200 border-red-500/30',
-    toolBtnMatchActive: 'bg-gradient-to-r from-red-600 to-pink-600 text-white border-pink-400 shadow-md',
-    toolBtnMatchInactive: 'bg-black/45 hover:bg-black/65 text-pink-300 border-red-500/30',
-    toolBtnCopyLink: 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border-amber-500/40 shadow-sm',
+    toolBtnMatchActive: 'bg-red-600 text-white border-red-400 shadow-md',
+    toolBtnMatchInactive: 'bg-black/45 hover:bg-black/65 text-red-200 border-red-500/30',
+    toolBtnCopyLink: 'bg-red-500/20 hover:bg-red-500/35 text-red-200 border-red-500/40 shadow-sm',
     toolBtnEnrichActive: 'bg-amber-500 text-black border-amber-400 animate-pulse',
     toolBtnEnrichInactive: 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40',
-    toolUserBadge: 'bg-black/50 border-red-500/40 text-red-200',
-    tagRibbonBg: 'bg-black/45 border-b border-red-900/40 text-red-100',
-    tagPillActive: 'bg-red-600 text-white border-red-400 shadow-sm font-bold scale-105',
-    tagPillInactive: 'bg-black/40 hover:bg-black/60 text-red-200 border border-red-500/25',
-    subBarBg: 'bg-black/50 border-b border-red-900/40 text-red-100',
-    subBarBorder: 'border-red-900/40',
+    toolUserBadge: 'bg-black/50 border-red-500/35 text-red-200',
+    tagRibbonBg: 'bg-black/45 border-b border-red-500/20 text-red-100',
+    tagPillActive: 'bg-red-600 text-white border-red-400 shadow-sm font-black',
+    tagPillInactive: 'bg-black/40 hover:bg-black/60 text-red-200 border-red-500/25',
+    subBarBg: 'bg-black/50 border-b border-red-500/20 text-red-100',
+    subBarBorder: 'border-red-500/20',
     subBarText: 'text-red-100',
     dropdownBtn: 'hover:text-red-400 text-red-200',
-    dropdownMenu: 'bg-[#140202]/95 border-red-500/40 shadow-2xl text-red-100 backdrop-blur-2xl',
-    dropdownItemActive: 'bg-red-600/20 text-red-300 font-bold',
+    dropdownMenu: 'bg-[#1a0505]/95 border-red-500/40 shadow-2xl text-red-100',
+    dropdownItemActive: 'bg-red-600/25 text-red-200 font-bold',
     dropdownItemInactive: 'hover:bg-white/5 text-red-200',
-    viewModeActive: 'text-red-400 bg-black/60 border border-red-500/40 shadow-sm',
-    viewModeInactive: 'text-red-400/50 hover:text-red-200',
-    sidebarBg: 'bg-black/55 border-r border-red-500/30 text-red-100',
-    sidebarBorder: 'border-red-500/30',
-    sidebarHeader: 'border-b border-red-900/40 text-red-100',
+    viewModeActive: 'text-white bg-red-600 border border-red-400 shadow-sm',
+    viewModeInactive: 'text-red-300/60 bg-black/40 border-red-500/25 hover:text-red-200',
+    sidebarBg: 'bg-black/55 border-r border-red-500/25 text-red-100',
+    sidebarBorder: 'border-red-500/25',
+    sidebarHeader: 'border-b border-red-500/20 text-red-100',
     sidebarText: 'text-red-100',
-    sidebarSubtext: 'text-red-300',
+    sidebarSubtext: 'text-red-300/80',
     sidebarToggleActive: 'bg-red-600',
     sidebarToggleInactive: 'bg-zinc-700',
-    sidebarStatusCard: 'bg-black/60 border-red-500/30 text-red-200',
-    mainContentBg: 'bg-black/40 text-red-100',
-    tableHeader: 'bg-black/45 border-b border-red-900/40 text-red-200/80 font-black',
-    tableRowHover: 'hover:bg-red-950/40 text-red-100',
-    tableRowPlaying: 'bg-red-900/30 ring-1 ring-red-500/50',
-    tableRowDivider: 'divide-red-900/30',
-    tableCellText: 'text-red-100',
-    tableCellSubtext: 'text-red-300',
+    sidebarStatusCard: 'bg-black/55 border-red-500/30 text-red-100',
+    mainContentBg: 'bg-black/30 text-red-50',
+    tableHeader: 'bg-black/45 border-b border-red-500/20 text-red-200/80 font-black',
+    tableRowHover: 'hover:bg-red-950/40 text-red-50',
+    tableRowPlaying: 'bg-red-900/35 ring-1 ring-red-500/50',
+    tableRowDivider: 'divide-red-500/15',
+    tableCellText: 'text-white',
+    tableCellSubtext: 'text-red-200/75',
     playBtnCapsuleLoop: 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm',
     playBtnCapsuleHit: 'bg-red-600 hover:bg-red-500 text-white shadow-sm',
     playBtnCapsulePlaying: 'bg-white text-black ring-2 ring-red-400 scale-105 shadow-md',
-    gridCard: 'bg-black/45 hover:bg-black/65 border-red-500/25 text-red-100 shadow-sm',
-    gridCardPlaying: 'bg-red-950/50 border-red-400 ring-2 ring-red-400/60 shadow-md',
-    waveformBox: 'bg-black/60 border-red-900/40',
+    gridCard: 'bg-black/45 hover:bg-black/65 border-red-500/25 text-red-50 shadow-sm',
+    gridCardPlaying: 'bg-red-950/55 border-red-400 ring-2 ring-red-400/50 shadow-md',
+    waveformBox: 'bg-black/60 border-red-500/25',
     galaxyMapBg: 'bg-gradient-to-b from-[#140202] via-[#090101] to-black text-white',
-    songMatcherBanner: 'bg-black/60 border-red-500/35 text-red-50 shadow-xl backdrop-blur-2xl',
-    uploadBg: 'bg-gradient-to-b from-red-950/20 to-transparent border-b border-red-900/40',
-    uploadDashed: 'border-red-500/40 hover:border-red-400 bg-red-950/20 hover:bg-red-950/35',
-    uploadIcon: 'bg-red-500/15 group-hover:bg-red-500/25 text-red-400',
+    songMatcherBanner: 'bg-black/50 border-red-500/30 text-red-50 shadow-xl',
+    uploadBg: 'bg-red-950/25 border-b border-red-500/25',
+    uploadDashed: 'border-red-500/40 hover:border-red-400 bg-black/45 hover:bg-red-950/40',
+    uploadIcon: 'bg-red-500/20 text-red-400',
     uploadHighlight: 'text-red-300',
-    catActive: 'bg-red-600 text-white shadow-md shadow-red-600/30 scale-105',
-    catInactive: 'bg-red-950/40 hover:bg-red-900/50 text-red-300/80 border-red-900/40',
+    catActive: 'bg-red-600 text-white shadow-md shadow-red-600/25',
+    catInactive: 'bg-black/45 hover:bg-red-950/45 text-red-200 border-red-500/25',
     catCountActive: 'bg-black/30 text-white',
-    catCountInactive: 'bg-red-900/60 text-red-300',
-    card: 'bg-red-950/25 hover:bg-red-950/40 border-red-900/50 hover:border-red-500/40',
-    cardPlayActive: 'bg-red-500 text-white border-red-400 shadow-md scale-105',
-    cardPlayInactive: 'bg-red-950/70 text-red-300 border-red-900/50 hover:bg-red-900',
+    catCountInactive: 'bg-red-900/50 text-red-200',
+    card: 'bg-black/45 hover:bg-red-950/40 border-red-500/25 hover:border-red-400/50 text-red-50',
+    cardPlayActive: 'bg-red-600 text-white border-red-400 shadow-md',
+    cardPlayInactive: 'bg-red-950/70 text-red-200 border-red-500/35 hover:bg-red-900',
     badgeType: 'bg-red-500/15 text-red-300 border-red-500/30',
-    badgeKey: 'bg-red-900/40 border-red-500/30 text-red-200',
-    badgePunch: 'bg-amber-900/40 border-amber-500/30 text-amber-200',
+    badgeKey: 'bg-red-950/60 border-red-500/30 text-red-200',
+    badgePunch: 'bg-amber-950/50 border-amber-500/30 text-amber-200',
     pairBtn: 'bg-red-500/20 hover:bg-red-500/30 border-red-400/40 text-red-200',
-    guidanceBtn: 'bg-red-500/15 hover:bg-red-500/25 text-red-300 border-red-500/30',
-    tag: 'bg-red-950/60 text-red-300/80 border-red-900/40',
-    guidanceDrawer: 'border-t border-red-900/50 bg-black/50',
-    guidanceCard: 'bg-red-950/40 border-red-900/60',
-    pairingSideBg: 'border-r border-red-900/40 bg-red-950/15',
-    pairingAnchorCard: 'bg-red-950/50 border-red-500/40',
-    pairingChosenCard: 'bg-red-950/60 border-red-400 shadow-md shadow-red-500/15',
-    pairingUnchosenCard: 'bg-red-950/25 border-red-900/40 hover:bg-red-950/45 hover:border-red-700/60',
-    auditionPlayer: 'bg-gradient-to-r from-red-950/60 via-black to-zinc-950 border-red-500/40',
-    auditionBtnPlay: 'bg-gradient-to-r from-red-500 to-amber-600 text-white font-bold',
-    soloBox: 'bg-red-950/60 border-red-800/40',
-    soloActiveBoth: 'bg-red-500 text-white font-bold',
-    soloActiveA: 'bg-red-600 text-white font-bold',
+    guidanceBtn: 'bg-red-500/15 hover:bg-red-500/25 text-red-200 border-red-500/30',
+    tag: 'bg-black/50 text-red-200 border-red-500/25',
+    guidanceDrawer: 'border-t border-red-500/25 bg-black/50',
+    guidanceCard: 'bg-black/45 border-red-500/25 text-red-100',
+    pairingSideBg: 'border-r border-red-500/25 bg-black/35',
+    pairingAnchorCard: 'bg-red-950/45 border-red-500/40 text-white',
+    pairingChosenCard: 'bg-red-950/60 border-red-400 shadow-md text-white',
+    pairingUnchosenCard: 'bg-black/40 border-red-500/25 hover:bg-red-950/40 text-red-100',
+    auditionPlayer: 'bg-black/55 border-red-500/35 text-white',
+    auditionBtnPlay: 'bg-red-600 hover:bg-red-500 text-white font-black',
+    soloBox: 'bg-black/50 border-red-500/30',
+    soloActiveBoth: 'bg-red-600 text-white font-black',
+    soloActiveA: 'bg-red-500 text-white font-bold',
     soloActiveB: 'bg-amber-600 text-white font-bold',
-    soloInactive: 'text-red-300 hover:text-white',
+    soloInactive: 'text-red-200 hover:text-white',
     sliderAccent: 'accent-red-500',
-    boxCard: 'bg-red-950/30 border-red-900/50',
-    uadBox: 'bg-red-950/40 border-red-500/40',
-    uadCarve: 'bg-black/40 border-red-900/50 text-red-200/90',
-    driveContainer: 'bg-red-950/25 border-red-500/30',
-    driveInput: 'bg-black/60 border-red-500/40 text-white placeholder:text-red-700 focus:border-red-400',
-    driveBtn: 'bg-red-600 hover:bg-red-500 text-white font-bold',
-    driveBtnMove: 'bg-gradient-to-r from-red-600 to-amber-600 text-white shadow-red-600/30 font-black',
-    progressBar: 'bg-gradient-to-r from-red-500 to-amber-500',
+    boxCard: 'bg-black/45 border-red-500/25 text-red-50',
+    uadBox: 'bg-red-950/35 border-red-500/35 text-red-50',
+    uadCarve: 'bg-black/45 border-red-500/25 text-red-100',
+    driveContainer: 'bg-black/45 border-red-500/30 text-red-50',
+    driveInput: 'bg-black/55 border-2 border-red-500/35 text-white placeholder:text-red-200/40 focus:border-red-400',
+    driveBtn: 'bg-red-600 hover:bg-red-500 text-white font-black',
+    driveBtnMove: 'bg-red-600 hover:bg-red-500 text-white shadow-md font-black',
+    progressBar: 'bg-gradient-to-r from-red-500 to-rose-400',
   },
   'chef-mode': {
-    overlay: 'bg-amber-950/60 backdrop-blur-2xl',
-    container: 'bg-white/45 border-orange-200/60 text-[#431407] shadow-[0_25px_60px_rgba(234,88,12,0.25),inset_0_1px_2px_rgba(255,255,255,0.8)] backdrop-blur-3xl',
-    headerBg: 'border-b border-orange-200/50 bg-white/50 backdrop-blur-2xl text-[#431407]',
-    headerBorder: 'border-orange-200/50',
-    discBg: 'bg-orange-500/20 border-orange-400/40 text-orange-600 shadow-sm',
-    titleGradient: 'text-[#431407]',
-    vipBadge: 'bg-orange-500/20 text-orange-700 border-orange-400/40',
-    subtitle: 'text-orange-800/80',
-    exportBtn: 'bg-white/50 hover:bg-white/80 border-orange-200 text-orange-950 shadow-sm',
-    closeBtn: 'bg-white/50 hover:bg-white/80 border-orange-200 text-orange-950 shadow-sm',
-    navBg: 'bg-white/40 border-b border-orange-200/50',
-    tabVaultActive: 'bg-orange-500 text-white border-orange-400 shadow-md shadow-orange-500/30 font-black',
-    tabVaultInactive: 'bg-white/40 hover:bg-white/60 text-orange-950 border-orange-200/60',
-    tabPairingActive: 'bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-md font-black',
-    tabPairingInactive: 'bg-white/40 hover:bg-white/60 text-orange-950 border-orange-200/60',
-    tabDriveActive: 'bg-amber-600 text-white shadow-md font-black',
-    tabDriveInactive: 'bg-white/40 hover:bg-white/60 text-orange-950 border-orange-200/60',
+    overlay: 'bg-orange-950/60 backdrop-blur-2xl',
+    container: 'bg-white/95 border-orange-200 text-slate-900 shadow-[0_25px_60px_rgba(234,88,12,0.22)]',
+    headerBg: 'border-b border-orange-200 bg-orange-50/80 text-slate-900',
+    headerBorder: 'border-orange-200',
+    discBg: 'bg-orange-500 border-orange-400 text-white shadow-sm',
+    titleGradient: 'text-slate-900',
+    vipBadge: 'bg-orange-100 text-orange-700 border-orange-200',
+    subtitle: 'text-slate-600',
+    exportBtn: 'bg-white hover:bg-orange-50 border-orange-200 text-slate-800 shadow-sm',
+    closeBtn: 'bg-white hover:bg-orange-50 border-orange-200 text-slate-700 shadow-sm',
+    navBg: 'bg-orange-50/60 border-b border-orange-200',
+    tabVaultActive: 'bg-orange-500 text-white border-orange-400 shadow-md shadow-orange-500/20 font-black',
+    tabVaultInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
+    tabPairingActive: 'bg-orange-500 text-white shadow-md font-black',
+    tabPairingInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
+    tabDriveActive: 'bg-orange-500 text-white shadow-md font-black',
+    tabDriveInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
     accentText: 'text-orange-600',
-    searchInput: 'bg-white/60 border-orange-200 text-orange-950 placeholder:text-orange-900/40 focus:border-orange-500 shadow-inner',
-    searchClearBtn: 'text-orange-800/60 hover:text-orange-950',
-    quickFilterActive: 'bg-orange-500 border-orange-400 text-white shadow-md scale-105',
-    quickFilterInactive: 'bg-white/50 hover:bg-white/70 border-orange-200 text-orange-950',
+    searchInput: 'bg-white border-2 border-orange-200 text-slate-900 placeholder:text-slate-400 focus:border-orange-500 shadow-sm',
+    searchClearBtn: 'text-slate-400 hover:text-slate-700',
+    quickFilterActive: 'bg-orange-500 border-orange-400 text-white shadow-md',
+    quickFilterInactive: 'bg-white hover:bg-orange-50 border-orange-200 text-slate-700',
     toolBtnActive: 'bg-orange-500 text-white border-orange-400 shadow-md',
-    toolBtnInactive: 'bg-white/50 hover:bg-white/70 text-orange-950 border-orange-200',
-    toolBtnMatchActive: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white border-amber-400 shadow-md',
-    toolBtnMatchInactive: 'bg-white/50 hover:bg-white/70 text-orange-950 border-orange-200',
-    toolBtnCopyLink: 'bg-amber-400/30 hover:bg-amber-400/50 text-amber-950 border-amber-400/40 shadow-sm',
+    toolBtnInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
+    toolBtnMatchActive: 'bg-orange-500 text-white border-orange-400 shadow-md',
+    toolBtnMatchInactive: 'bg-white hover:bg-orange-50 text-orange-700 border-orange-200',
+    toolBtnCopyLink: 'bg-orange-100 hover:bg-orange-200 text-orange-800 border-orange-200 shadow-sm',
     toolBtnEnrichActive: 'bg-amber-500 text-black border-amber-400 animate-pulse',
-    toolBtnEnrichInactive: 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-800 border-emerald-500/40',
-    toolUserBadge: 'bg-white/60 border-orange-200 text-orange-950',
-    tagRibbonBg: 'bg-white/40 border-b border-orange-200/50 text-orange-950',
-    tagPillActive: 'bg-orange-500 text-white border-orange-400 shadow-sm font-bold scale-105',
-    tagPillInactive: 'bg-white/50 hover:bg-white/70 text-orange-950 border-orange-200',
-    subBarBg: 'bg-white/45 border-b border-orange-200/50 text-orange-950',
-    subBarBorder: 'border-orange-200/50',
-    subBarText: 'text-orange-950',
-    dropdownBtn: 'hover:text-orange-600 text-orange-950',
-    dropdownMenu: 'bg-white/95 border-orange-200 shadow-2xl text-orange-950 backdrop-blur-2xl',
-    dropdownItemActive: 'bg-orange-500/20 text-orange-800 font-bold',
-    dropdownItemInactive: 'hover:bg-orange-50 text-orange-950',
-    viewModeActive: 'text-orange-600 bg-white/80 border border-orange-200 shadow-sm',
-    viewModeInactive: 'text-orange-950/50 hover:text-orange-950',
-    sidebarBg: 'bg-white/40 border-r border-orange-200/50 text-orange-950',
-    sidebarBorder: 'border-orange-200/50',
-    sidebarHeader: 'border-b border-orange-200/50 text-orange-950',
-    sidebarText: 'text-orange-950',
-    sidebarSubtext: 'text-orange-800',
+    toolBtnEnrichInactive: 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border-emerald-200',
+    toolUserBadge: 'bg-white border-orange-200 text-slate-700',
+    tagRibbonBg: 'bg-orange-50/40 border-b border-orange-200 text-slate-700',
+    tagPillActive: 'bg-orange-500 text-white border-orange-400 shadow-sm font-black',
+    tagPillInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
+    subBarBg: 'bg-white border-b border-orange-200 text-slate-800',
+    subBarBorder: 'border-orange-200',
+    subBarText: 'text-slate-800',
+    dropdownBtn: 'hover:text-orange-600 text-slate-800',
+    dropdownMenu: 'bg-white border-orange-200 shadow-2xl text-slate-800',
+    dropdownItemActive: 'bg-orange-100 text-orange-800 font-bold',
+    dropdownItemInactive: 'hover:bg-orange-50 text-slate-700',
+    viewModeActive: 'text-white bg-orange-500 border border-orange-400 shadow-sm',
+    viewModeInactive: 'text-slate-500 bg-white border-orange-200 hover:text-orange-600',
+    sidebarBg: 'bg-orange-50/60 border-r border-orange-200 text-slate-800',
+    sidebarBorder: 'border-orange-200',
+    sidebarHeader: 'border-b border-orange-200 text-slate-800',
+    sidebarText: 'text-slate-800',
+    sidebarSubtext: 'text-slate-600',
     sidebarToggleActive: 'bg-orange-500',
     sidebarToggleInactive: 'bg-stone-300',
-    sidebarStatusCard: 'bg-white/60 border-orange-200 text-orange-950',
-    mainContentBg: 'bg-white/25 text-orange-950',
-    tableHeader: 'bg-white/50 border-b border-orange-200/50 text-orange-950/80 font-black',
-    tableRowHover: 'hover:bg-white/60 text-orange-950',
-    tableRowPlaying: 'bg-orange-500/20 ring-1 ring-orange-400/50',
-    tableRowDivider: 'divide-orange-200/40',
-    tableCellText: 'text-orange-950',
-    tableCellSubtext: 'text-orange-800',
+    sidebarStatusCard: 'bg-white border-orange-200 text-slate-800',
+    mainContentBg: 'bg-orange-50/30 text-slate-900',
+    tableHeader: 'bg-orange-50/70 border-b border-orange-200 text-slate-600 font-black',
+    tableRowHover: 'hover:bg-orange-50 text-slate-900',
+    tableRowPlaying: 'bg-orange-100/80 ring-1 ring-orange-400/50',
+    tableRowDivider: 'divide-orange-100',
+    tableCellText: 'text-slate-900',
+    tableCellSubtext: 'text-slate-600',
     playBtnCapsuleLoop: 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm',
     playBtnCapsuleHit: 'bg-orange-500 hover:bg-orange-400 text-white shadow-sm',
-    playBtnCapsulePlaying: 'bg-stone-900 text-white ring-2 ring-white scale-105 shadow-md',
-    gridCard: 'bg-white/45 hover:bg-white/65 border-orange-200 text-orange-950 shadow-sm',
-    gridCardPlaying: 'bg-orange-500/25 border-orange-400 ring-2 ring-orange-400/60 shadow-md',
-    waveformBox: 'bg-white/60 border-orange-200',
+    playBtnCapsulePlaying: 'bg-slate-900 text-white ring-2 ring-orange-400 scale-105 shadow-md',
+    gridCard: 'bg-white hover:bg-orange-50/60 border-orange-200 text-slate-900 shadow-sm',
+    gridCardPlaying: 'bg-orange-50 border-orange-500 ring-2 ring-orange-400/50 shadow-md',
+    waveformBox: 'bg-orange-50 border-orange-200',
     galaxyMapBg: 'bg-gradient-to-b from-stone-950 via-stone-900 to-black text-white',
-    songMatcherBanner: 'bg-white/50 border-orange-200 text-orange-950 shadow-xl backdrop-blur-2xl',
-    uploadBg: 'bg-gradient-to-b from-orange-950/20 to-transparent border-b border-orange-900/40',
-    uploadDashed: 'border-orange-500/40 hover:border-orange-400 bg-orange-950/20 hover:bg-orange-950/35',
-    uploadIcon: 'bg-orange-500/15 group-hover:bg-orange-500/25 text-orange-400',
-    uploadHighlight: 'text-orange-300',
-    catActive: 'bg-orange-500 text-black font-black shadow-md shadow-orange-500/30 scale-105',
-    catInactive: 'bg-orange-950/40 hover:bg-orange-900/50 text-orange-300/80 border-orange-800/40',
-    catCountActive: 'bg-black/25 text-black',
-    catCountInactive: 'bg-orange-900/60 text-orange-300',
-    card: 'bg-orange-950/25 hover:bg-orange-950/40 border-orange-900/50 hover:border-orange-500/40',
-    cardPlayActive: 'bg-orange-400 text-black border-orange-300 shadow-md scale-105',
-    cardPlayInactive: 'bg-orange-950/70 text-orange-300 border-orange-800/50 hover:bg-orange-900',
-    badgeType: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-    badgeKey: 'bg-orange-900/40 border-orange-500/30 text-orange-200',
-    badgePunch: 'bg-amber-900/40 border-amber-500/30 text-amber-200',
-    pairBtn: 'bg-orange-500/20 hover:bg-orange-500/30 border-orange-400/40 text-orange-200',
-    guidanceBtn: 'bg-orange-500/15 hover:bg-orange-500/25 text-orange-300 border-orange-500/30',
-    tag: 'bg-orange-950/60 text-orange-300/80 border-orange-800/40',
-    guidanceDrawer: 'border-t border-orange-900/50 bg-black/50',
-    guidanceCard: 'bg-orange-950/40 border-orange-900/60',
-    pairingSideBg: 'border-r border-orange-900/40 bg-orange-950/15',
-    pairingAnchorCard: 'bg-orange-950/50 border-orange-500/40',
-    pairingChosenCard: 'bg-orange-950/60 border-orange-400 shadow-md shadow-orange-500/15',
-    pairingUnchosenCard: 'bg-orange-950/25 border-orange-900/40 hover:bg-orange-950/45 hover:border-orange-700/60',
-    auditionPlayer: 'bg-gradient-to-r from-orange-950/60 via-black to-stone-950 border-orange-500/40',
-    auditionBtnPlay: 'bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black',
-    soloBox: 'bg-orange-950/60 border-orange-800/40',
-    soloActiveBoth: 'bg-orange-500 text-black font-black',
-    soloActiveA: 'bg-orange-400 text-black font-bold',
-    soloActiveB: 'bg-amber-500 text-black font-bold',
-    soloInactive: 'text-orange-300 hover:text-white',
-    sliderAccent: 'accent-orange-400',
-    boxCard: 'bg-orange-950/30 border-orange-900/50',
-    uadBox: 'bg-orange-950/40 border-orange-500/40',
-    uadCarve: 'bg-black/40 border-orange-900/50 text-orange-200/90',
-    driveContainer: 'bg-orange-950/25 border-orange-500/30',
-    driveInput: 'bg-black/60 border-orange-500/40 text-white placeholder:text-orange-700 focus:border-orange-400',
-    driveBtn: 'bg-orange-500 hover:bg-orange-400 text-black font-black',
-    driveBtnMove: 'bg-gradient-to-r from-orange-500 to-amber-500 text-black font-black shadow-orange-500/30',
-    progressBar: 'bg-gradient-to-r from-amber-400 to-orange-500',
+    songMatcherBanner: 'bg-white border-orange-200 text-slate-900 shadow-sm',
+    uploadBg: 'bg-orange-50/70 border-b border-orange-200',
+    uploadDashed: 'border-orange-300 hover:border-orange-500 bg-white hover:bg-orange-50',
+    uploadIcon: 'bg-orange-100 text-orange-600',
+    uploadHighlight: 'text-orange-700',
+    catActive: 'bg-orange-500 text-white shadow-md shadow-orange-500/20',
+    catInactive: 'bg-white hover:bg-orange-50 text-slate-700 border-orange-200',
+    catCountActive: 'bg-black/20 text-white',
+    catCountInactive: 'bg-orange-100 text-orange-700',
+    card: 'bg-white hover:bg-orange-50/60 border-orange-200 text-slate-900 shadow-sm',
+    cardPlayActive: 'bg-orange-500 text-white border-orange-400 shadow-md',
+    cardPlayInactive: 'bg-orange-100 text-orange-700 border-orange-200 hover:bg-orange-200',
+    badgeType: 'bg-orange-100 text-orange-700 border-orange-200',
+    badgeKey: 'bg-orange-50 border-orange-200 text-orange-800',
+    badgePunch: 'bg-amber-50 border-amber-200 text-amber-800',
+    pairBtn: 'bg-orange-100 hover:bg-orange-200 border-orange-200 text-orange-800',
+    guidanceBtn: 'bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200',
+    tag: 'bg-orange-50 text-slate-700 border-orange-200',
+    guidanceDrawer: 'border-t border-orange-200 bg-orange-50/70',
+    guidanceCard: 'bg-white border-orange-200 text-slate-800',
+    pairingSideBg: 'border-r border-orange-200 bg-orange-50/50',
+    pairingAnchorCard: 'bg-white border-orange-200 text-slate-900',
+    pairingChosenCard: 'bg-orange-50 border-orange-500 shadow-md text-slate-900',
+    pairingUnchosenCard: 'bg-white border-orange-200 hover:bg-orange-50/60 text-slate-800',
+    auditionPlayer: 'bg-white border-orange-200 text-slate-900',
+    auditionBtnPlay: 'bg-orange-500 hover:bg-orange-600 text-white font-black',
+    soloBox: 'bg-orange-50 border-orange-200',
+    soloActiveBoth: 'bg-orange-500 text-white font-black',
+    soloActiveA: 'bg-orange-600 text-white font-bold',
+    soloActiveB: 'bg-amber-500 text-white font-bold',
+    soloInactive: 'text-slate-600 hover:text-slate-900',
+    sliderAccent: 'accent-orange-500',
+    boxCard: 'bg-white border-orange-200 text-slate-900',
+    uadBox: 'bg-orange-50/70 border-orange-200 text-slate-900',
+    uadCarve: 'bg-white border-orange-200 text-slate-800',
+    driveContainer: 'bg-white border-orange-200 text-slate-900 shadow-sm',
+    driveInput: 'bg-white border-2 border-orange-200 text-slate-900 placeholder:text-slate-400 focus:border-orange-500',
+    driveBtn: 'bg-orange-500 hover:bg-orange-600 text-white font-black',
+    driveBtnMove: 'bg-orange-500 hover:bg-orange-600 text-white shadow-md font-black',
+    progressBar: 'bg-gradient-to-r from-orange-500 to-amber-500',
   },
   'hustle-time': {
     overlay: 'bg-black/80 backdrop-blur-2xl',
-    container: 'bg-zinc-950/90 border-yellow-500/35 text-yellow-100 shadow-[0_25px_60px_rgba(0,0,0,0.85)] backdrop-blur-3xl',
-    headerBg: 'border-b border-yellow-500/30 bg-black/60 backdrop-blur-2xl text-yellow-100',
+    container: 'bg-[#051a12]/95 border-yellow-500/35 text-yellow-50 shadow-[0_25px_60px_rgba(0,0,0,0.85)]',
+    headerBg: 'border-b border-yellow-500/30 bg-black/55 text-yellow-50',
     headerBorder: 'border-yellow-500/30',
-    discBg: 'bg-yellow-500/20 border-yellow-400/40 text-yellow-400 shadow-sm',
+    discBg: 'bg-yellow-500 border-yellow-300 text-emerald-950 shadow-sm',
     titleGradient: 'text-white',
     vipBadge: 'bg-yellow-500/20 text-yellow-300 border-yellow-400/40',
-    subtitle: 'text-yellow-300/80',
-    exportBtn: 'bg-black/50 hover:bg-black/70 border-yellow-500/40 text-yellow-200 shadow-sm',
-    closeBtn: 'bg-black/50 hover:bg-black/70 border-yellow-500/40 text-yellow-300 shadow-sm',
-    navBg: 'bg-black/45 border-b border-yellow-900/40',
-    tabVaultActive: 'bg-yellow-500 text-black border-yellow-400 shadow-md shadow-yellow-500/30 font-black',
-    tabVaultInactive: 'bg-black/45 hover:bg-black/65 text-yellow-300 border-yellow-900/40',
-    tabPairingActive: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-black shadow-md font-black',
-    tabPairingInactive: 'bg-black/45 hover:bg-black/65 text-yellow-300 border-yellow-900/40',
-    tabDriveActive: 'bg-yellow-600 text-black shadow-md font-black',
-    tabDriveInactive: 'bg-black/45 hover:bg-black/65 text-yellow-300 border-yellow-900/40',
+    subtitle: 'text-yellow-100/80',
+    exportBtn: 'bg-black/50 hover:bg-black/70 border-yellow-500/35 text-yellow-200 shadow-sm',
+    closeBtn: 'bg-black/50 hover:bg-black/70 border-yellow-500/35 text-yellow-200 shadow-sm',
+    navBg: 'bg-black/45 border-b border-yellow-500/20',
+    tabVaultActive: 'bg-yellow-500 text-emerald-950 border-yellow-300 shadow-md font-black',
+    tabVaultInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/25',
+    tabPairingActive: 'bg-yellow-500 text-emerald-950 shadow-md font-black',
+    tabPairingInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/25',
+    tabDriveActive: 'bg-yellow-500 text-emerald-950 shadow-md font-black',
+    tabDriveInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/25',
     accentText: 'text-yellow-400',
-    searchInput: 'bg-black/60 border border-yellow-500/40 text-white placeholder:text-yellow-300/40 focus:border-yellow-400 focus:bg-black/80 shadow-inner',
+    searchInput: 'bg-black/50 border-2 border-yellow-500/35 text-white placeholder:text-yellow-200/40 focus:border-yellow-400 shadow-inner',
     searchClearBtn: 'text-yellow-300/60 hover:text-white',
-    quickFilterActive: 'bg-yellow-500 border-yellow-400 text-black shadow-md scale-105 font-bold',
-    quickFilterInactive: 'bg-black/45 hover:bg-black/65 border-yellow-500/30 text-yellow-200',
-    toolBtnActive: 'bg-yellow-500 text-black border-yellow-400 shadow-md font-bold',
-    toolBtnInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/30',
-    toolBtnMatchActive: 'bg-gradient-to-r from-yellow-500 to-amber-500 text-black border-amber-400 shadow-md font-bold',
-    toolBtnMatchInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/30',
-    toolBtnCopyLink: 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 border-amber-500/40 shadow-sm',
+    quickFilterActive: 'bg-yellow-500 border-yellow-300 text-emerald-950 shadow-md font-black',
+    quickFilterInactive: 'bg-black/45 hover:bg-black/65 border-yellow-500/25 text-yellow-200',
+    toolBtnActive: 'bg-yellow-500 text-emerald-950 border-yellow-300 shadow-md font-black',
+    toolBtnInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/25',
+    toolBtnMatchActive: 'bg-yellow-500 text-emerald-950 border-yellow-300 shadow-md font-black',
+    toolBtnMatchInactive: 'bg-black/45 hover:bg-black/65 text-yellow-200 border-yellow-500/25',
+    toolBtnCopyLink: 'bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-200 border-yellow-500/35 shadow-sm',
     toolBtnEnrichActive: 'bg-amber-500 text-black border-amber-400 animate-pulse',
     toolBtnEnrichInactive: 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40',
-    toolUserBadge: 'bg-black/50 border-yellow-500/40 text-yellow-200',
-    tagRibbonBg: 'bg-black/45 border-b border-yellow-900/40 text-yellow-100',
-    tagPillActive: 'bg-yellow-500 text-black border-yellow-400 shadow-sm font-bold scale-105',
-    tagPillInactive: 'bg-black/40 hover:bg-black/60 text-yellow-200 border border-yellow-500/25',
-    subBarBg: 'bg-black/50 border-b border-yellow-900/40 text-yellow-100',
-    subBarBorder: 'border-yellow-900/40',
+    toolUserBadge: 'bg-black/50 border-yellow-500/35 text-yellow-200',
+    tagRibbonBg: 'bg-black/45 border-b border-yellow-500/20 text-yellow-100',
+    tagPillActive: 'bg-yellow-500 text-emerald-950 border-yellow-300 shadow-sm font-black',
+    tagPillInactive: 'bg-black/40 hover:bg-black/60 text-yellow-200 border-yellow-500/25',
+    subBarBg: 'bg-black/50 border-b border-yellow-500/20 text-yellow-100',
+    subBarBorder: 'border-yellow-500/20',
     subBarText: 'text-yellow-100',
     dropdownBtn: 'hover:text-yellow-400 text-yellow-200',
-    dropdownMenu: 'bg-zinc-950/95 border-yellow-500/40 shadow-2xl text-yellow-100 backdrop-blur-2xl',
+    dropdownMenu: 'bg-[#051a12]/95 border-yellow-500/40 shadow-2xl text-yellow-100',
     dropdownItemActive: 'bg-yellow-500/20 text-yellow-300 font-bold',
     dropdownItemInactive: 'hover:bg-white/5 text-yellow-200',
-    viewModeActive: 'text-yellow-400 bg-black/60 border border-yellow-500/40 shadow-sm',
-    viewModeInactive: 'text-yellow-400/50 hover:text-yellow-200',
-    sidebarBg: 'bg-black/55 border-r border-yellow-500/30 text-yellow-100',
-    sidebarBorder: 'border-yellow-500/30',
-    sidebarHeader: 'border-b border-yellow-900/40 text-yellow-100',
+    viewModeActive: 'text-emerald-950 bg-yellow-500 border border-yellow-300 shadow-sm',
+    viewModeInactive: 'text-yellow-300/60 bg-black/40 border-yellow-500/25 hover:text-yellow-200',
+    sidebarBg: 'bg-black/50 border-r border-yellow-500/25 text-yellow-100',
+    sidebarBorder: 'border-yellow-500/25',
+    sidebarHeader: 'border-b border-yellow-500/20 text-yellow-100',
     sidebarText: 'text-yellow-100',
-    sidebarSubtext: 'text-yellow-300',
+    sidebarSubtext: 'text-yellow-200/75',
     sidebarToggleActive: 'bg-yellow-500',
     sidebarToggleInactive: 'bg-zinc-700',
-    sidebarStatusCard: 'bg-black/60 border-yellow-500/30 text-yellow-200',
-    mainContentBg: 'bg-black/40 text-yellow-100',
-    tableHeader: 'bg-black/45 border-b border-yellow-900/40 text-yellow-200/80 font-black',
-    tableRowHover: 'hover:bg-yellow-950/30 text-yellow-100',
-    tableRowPlaying: 'bg-yellow-900/30 ring-1 ring-yellow-500/50',
-    tableRowDivider: 'divide-yellow-900/30',
-    tableCellText: 'text-yellow-100',
-    tableCellSubtext: 'text-yellow-300',
+    sidebarStatusCard: 'bg-black/50 border-yellow-500/25 text-yellow-100',
+    mainContentBg: 'bg-black/30 text-yellow-50',
+    tableHeader: 'bg-black/45 border-b border-yellow-500/20 text-yellow-200/80 font-black',
+    tableRowHover: 'hover:bg-emerald-950/50 text-yellow-50',
+    tableRowPlaying: 'bg-yellow-500/20 ring-1 ring-yellow-400/50',
+    tableRowDivider: 'divide-yellow-500/15',
+    tableCellText: 'text-white',
+    tableCellSubtext: 'text-yellow-200/75',
     playBtnCapsuleLoop: 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm',
-    playBtnCapsuleHit: 'bg-yellow-500 hover:bg-yellow-400 text-black font-bold shadow-sm',
+    playBtnCapsuleHit: 'bg-yellow-500 hover:bg-yellow-400 text-emerald-950 font-bold shadow-sm',
     playBtnCapsulePlaying: 'bg-white text-black ring-2 ring-yellow-400 scale-105 shadow-md',
-    gridCard: 'bg-black/45 hover:bg-black/65 border-yellow-500/25 text-yellow-100 shadow-sm',
-    gridCardPlaying: 'bg-yellow-950/50 border-yellow-400 ring-2 ring-yellow-400/60 shadow-md',
-    waveformBox: 'bg-black/60 border-yellow-900/40',
-    galaxyMapBg: 'bg-gradient-to-b from-zinc-950 via-black to-zinc-900 text-white',
-    songMatcherBanner: 'bg-black/60 border-yellow-500/35 text-yellow-50 shadow-xl backdrop-blur-2xl',
-    uploadBg: 'bg-gradient-to-b from-amber-950/20 to-transparent border-b border-amber-900/40',
-    uploadDashed: 'border-amber-500/40 hover:border-amber-400 bg-amber-950/20 hover:bg-amber-950/35',
-    uploadIcon: 'bg-amber-500/15 group-hover:bg-amber-500/25 text-amber-400',
-    uploadHighlight: 'text-amber-300',
-    catActive: 'bg-amber-500 text-black font-black shadow-md shadow-amber-500/30 scale-105',
-    catInactive: 'bg-amber-950/40 hover:bg-amber-900/50 text-amber-300/80 border-amber-800/40',
-    catCountActive: 'bg-black/25 text-black',
-    catCountInactive: 'bg-amber-900/60 text-amber-300',
-    card: 'bg-amber-950/25 hover:bg-amber-950/40 border-amber-900/50 hover:border-amber-500/40',
-    cardPlayActive: 'bg-amber-400 text-black border-amber-300 shadow-md scale-105',
-    cardPlayInactive: 'bg-amber-950/70 text-amber-300 border-amber-800/50 hover:bg-amber-900',
-    badgeType: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    badgeKey: 'bg-amber-900/40 border-amber-500/30 text-amber-200',
-    badgePunch: 'bg-yellow-900/40 border-yellow-500/30 text-yellow-200',
-    pairBtn: 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/40 text-amber-200',
-    guidanceBtn: 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/30',
-    tag: 'bg-amber-950/60 text-amber-300/80 border-amber-800/40',
-    guidanceDrawer: 'border-t border-amber-900/50 bg-black/50',
-    guidanceCard: 'bg-amber-950/40 border-amber-900/60',
-    pairingSideBg: 'border-r border-amber-900/40 bg-amber-950/15',
-    pairingAnchorCard: 'bg-amber-950/50 border-amber-500/40',
-    pairingChosenCard: 'bg-amber-950/60 border-amber-400 shadow-md shadow-amber-500/15',
-    pairingUnchosenCard: 'bg-amber-950/25 border-amber-900/40 hover:bg-amber-950/45 hover:border-amber-700/60',
-    auditionPlayer: 'bg-gradient-to-r from-amber-950/60 via-black to-zinc-950 border-amber-500/40',
-    auditionBtnPlay: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black',
-    soloBox: 'bg-amber-950/60 border-amber-800/40',
-    soloActiveBoth: 'bg-amber-500 text-black font-black',
-    soloActiveA: 'bg-amber-400 text-black font-bold',
-    soloActiveB: 'bg-yellow-500 text-black font-bold',
-    soloInactive: 'text-amber-300 hover:text-white',
-    sliderAccent: 'accent-amber-400',
-    boxCard: 'bg-amber-950/30 border-amber-900/50',
-    uadBox: 'bg-amber-950/40 border-amber-500/40',
-    uadCarve: 'bg-black/40 border-amber-900/50 text-amber-200/90',
-    driveContainer: 'bg-amber-950/25 border-amber-500/30',
-    driveInput: 'bg-black/60 border-amber-500/40 text-white placeholder:text-amber-700 focus:border-amber-400',
-    driveBtn: 'bg-amber-500 hover:bg-amber-400 text-black font-black',
-    driveBtnMove: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black shadow-amber-500/30',
-    progressBar: 'bg-gradient-to-r from-amber-400 to-yellow-400',
+    gridCard: 'bg-black/40 hover:bg-emerald-950/45 border-yellow-500/25 text-yellow-50 shadow-sm',
+    gridCardPlaying: 'bg-emerald-900/50 border-yellow-400 ring-2 ring-yellow-400/50 shadow-md',
+    waveformBox: 'bg-black/60 border-yellow-500/25',
+    galaxyMapBg: 'bg-gradient-to-b from-emerald-950 via-black to-zinc-950 text-white',
+    songMatcherBanner: 'bg-black/45 border-yellow-500/30 text-yellow-50 shadow-xl',
+    uploadBg: 'bg-emerald-950/35 border-b border-yellow-500/25',
+    uploadDashed: 'border-yellow-500/35 hover:border-yellow-400 bg-black/40 hover:bg-emerald-950/40',
+    uploadIcon: 'bg-yellow-500/20 text-yellow-400',
+    uploadHighlight: 'text-yellow-300',
+    catActive: 'bg-yellow-500 text-emerald-950 font-black shadow-md',
+    catInactive: 'bg-black/40 hover:bg-emerald-950/40 text-yellow-200 border-yellow-500/25',
+    catCountActive: 'bg-black/25 text-emerald-950',
+    catCountInactive: 'bg-yellow-500/15 text-yellow-300',
+    card: 'bg-black/40 hover:bg-emerald-950/45 border-yellow-500/25 hover:border-yellow-400/50 text-yellow-50',
+    cardPlayActive: 'bg-yellow-500 text-emerald-950 border-yellow-300 shadow-md',
+    cardPlayInactive: 'bg-emerald-950/60 text-yellow-200 border-yellow-500/30 hover:bg-emerald-900',
+    badgeType: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30',
+    badgeKey: 'bg-emerald-950/60 border-yellow-500/30 text-yellow-200',
+    badgePunch: 'bg-amber-950/50 border-amber-500/30 text-amber-200',
+    pairBtn: 'bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-400/40 text-yellow-200',
+    guidanceBtn: 'bg-yellow-500/15 hover:bg-yellow-500/25 text-yellow-200 border-yellow-500/30',
+    tag: 'bg-black/45 text-yellow-200 border-yellow-500/25',
+    guidanceDrawer: 'border-t border-yellow-500/25 bg-black/50',
+    guidanceCard: 'bg-black/45 border-yellow-500/25 text-yellow-100',
+    pairingSideBg: 'border-r border-yellow-500/25 bg-black/35',
+    pairingAnchorCard: 'bg-emerald-950/45 border-yellow-500/40 text-white',
+    pairingChosenCard: 'bg-emerald-900/55 border-yellow-400 shadow-md text-white',
+    pairingUnchosenCard: 'bg-black/40 border-yellow-500/25 hover:bg-emerald-950/40 text-yellow-100',
+    auditionPlayer: 'bg-black/50 border-yellow-500/35 text-white',
+    auditionBtnPlay: 'bg-yellow-500 hover:bg-yellow-400 text-emerald-950 font-black',
+    soloBox: 'bg-black/50 border-yellow-500/25',
+    soloActiveBoth: 'bg-yellow-500 text-emerald-950 font-black',
+    soloActiveA: 'bg-yellow-400 text-emerald-950 font-bold',
+    soloActiveB: 'bg-emerald-500 text-white font-bold',
+    soloInactive: 'text-yellow-200 hover:text-white',
+    sliderAccent: 'accent-yellow-400',
+    boxCard: 'bg-black/40 border-yellow-500/25 text-yellow-50',
+    uadBox: 'bg-emerald-950/35 border-yellow-500/35 text-yellow-50',
+    uadCarve: 'bg-black/45 border-yellow-500/25 text-yellow-100',
+    driveContainer: 'bg-black/45 border-yellow-500/30 text-yellow-50',
+    driveInput: 'bg-black/55 border-2 border-yellow-500/35 text-white placeholder:text-yellow-200/40 focus:border-yellow-400',
+    driveBtn: 'bg-yellow-500 hover:bg-yellow-400 text-emerald-950 font-black',
+    driveBtnMove: 'bg-yellow-500 hover:bg-yellow-400 text-emerald-950 font-black shadow-md',
+    progressBar: 'bg-gradient-to-r from-emerald-500 to-yellow-400',
   }
 };
 
-export const COSMOS_CATEGORIES: { id: DrumOneShotCategory | 'all'; label: string; color: string; badgeBg: string; ringColor: string }[] = [
-  { id: 'all', label: 'All One-Shots', color: '#38bdf8', badgeBg: 'bg-sky-500/20 text-sky-300 border-sky-500/40', ringColor: 'ring-sky-400' },
-  { id: 'kicks', label: 'Kicks', color: '#06b6d4', badgeBg: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40', ringColor: 'ring-cyan-400' },
-  { id: '808s', label: '808s & Sub', color: '#8b5cf6', badgeBg: 'bg-purple-500/20 text-purple-300 border-purple-500/40', ringColor: 'ring-purple-400' },
-  { id: 'snares', label: 'Snares', color: '#ef4444', badgeBg: 'bg-red-500/20 text-red-300 border-red-500/40', ringColor: 'ring-red-400' },
-  { id: 'claps', label: 'Claps', color: '#f59e0b', badgeBg: 'bg-amber-500/20 text-amber-300 border-amber-500/40', ringColor: 'ring-amber-400' },
-  { id: 'closed_hats', label: 'Closed Hats', color: '#10b981', badgeBg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40', ringColor: 'ring-emerald-400' },
-  { id: 'open_hats', label: 'Open Hats', color: '#14b8a6', badgeBg: 'bg-teal-500/20 text-teal-300 border-teal-500/40', ringColor: 'ring-teal-400' },
-  { id: 'cymbals', label: 'Cymbals', color: '#ec4899', badgeBg: 'bg-pink-500/20 text-pink-300 border-pink-500/40', ringColor: 'ring-pink-400' },
-  { id: 'percs', label: 'Percs', color: '#f97316', badgeBg: 'bg-orange-500/20 text-orange-300 border-orange-500/40', ringColor: 'ring-orange-400' },
-  { id: 'toms', label: 'Toms', color: '#6366f1', badgeBg: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40', ringColor: 'ring-indigo-400' },
-  { id: 'vox', label: 'Vox', color: '#3b82f6', badgeBg: 'bg-blue-500/20 text-blue-300 border-blue-500/40', ringColor: 'ring-blue-400' },
-  { id: 'fx', label: 'FX', color: '#eab308', badgeBg: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/40', ringColor: 'ring-yellow-400' },
+export const VAULT_CATEGORIES: { id: DrumOneShotCategory | 'all'; label: string; color: string; badgeBg: string; ringColor: string }[] = [
+  { id: 'all', label: 'All One-Shots', color: '#38bdf8', badgeBg: 'bg-sky-500/20 text-sky-400 border-sky-500/40', ringColor: 'ring-sky-400' },
+  { id: 'kicks', label: 'Kicks', color: '#06b6d4', badgeBg: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40', ringColor: 'ring-cyan-400' },
+  { id: '808s', label: '808s & Sub', color: '#8b5cf6', badgeBg: 'bg-purple-500/20 text-purple-400 border-purple-500/40', ringColor: 'ring-purple-400' },
+  { id: 'snares', label: 'Snares', color: '#ef4444', badgeBg: 'bg-red-500/20 text-red-400 border-red-500/40', ringColor: 'ring-red-400' },
+  { id: 'claps', label: 'Claps', color: '#f59e0b', badgeBg: 'bg-amber-500/20 text-amber-400 border-amber-500/40', ringColor: 'ring-amber-400' },
+  { id: 'closed_hats', label: 'Closed Hats', color: '#10b981', badgeBg: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40', ringColor: 'ring-emerald-400' },
+  { id: 'open_hats', label: 'Open Hats', color: '#14b8a6', badgeBg: 'bg-teal-500/20 text-teal-400 border-teal-500/40', ringColor: 'ring-teal-400' },
+  { id: 'cymbals', label: 'Cymbals', color: '#ec4899', badgeBg: 'bg-pink-500/20 text-pink-400 border-pink-500/40', ringColor: 'ring-pink-400' },
+  { id: 'percs', label: 'Percs', color: '#f97316', badgeBg: 'bg-orange-500/20 text-orange-400 border-orange-500/40', ringColor: 'ring-orange-400' },
+  { id: 'toms', label: 'Toms', color: '#6366f1', badgeBg: 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40', ringColor: 'ring-indigo-400' },
+  { id: 'vox', label: 'Vox', color: '#3b82f6', badgeBg: 'bg-blue-500/20 text-blue-400 border-blue-500/40', ringColor: 'ring-blue-400' },
+  { id: 'fx', label: 'FX', color: '#eab308', badgeBg: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/40', ringColor: 'ring-yellow-400' },
 ];
 
 export const MUSICAL_KEYS = ['all', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
-export const COSMOS_TAG_PILLS = [
+export const VAULT_TAG_PILLS = [
   'dry', 'electronic', 'hit', 'Drums', 'acoustic', 'drum', 'clean', 'bright', 'Cymbals', 'punchy', 'warm', 'dark'
 ];
 
@@ -648,7 +649,7 @@ export function isSampleLoop(sample: SampleVaultItem): boolean {
   return false;
 }
 
-export function getSampleCosmosTags(sample: SampleVaultItem): string[] {
+export function getSampleVaultTags(sample: SampleVaultItem): string[] {
   const tags: string[] = [];
   const catNames: Record<string, string> = {
     kicks: 'Kick',
@@ -731,7 +732,7 @@ export function generateWaveformBars(seed: string, isPlaying: boolean) {
   );
 }
 
-export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
+export const DEFAULT_VAULT_FACTORY_SAMPLES: SampleVaultItem[] = [
   {
     id: 's_wadigi0058',
     name: 'WA DigiBits 0058',
@@ -757,7 +758,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Pairs seamlessly with sustained 808s or acoustic wooden snares.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wametalperc85',
@@ -784,7 +785,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Lays behind dry claps and tight closed hi-hats.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_waorganic05',
@@ -811,7 +812,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Syncopate on 16th ghost steps between snare hits.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wabasspicked',
@@ -838,7 +839,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Carve kick punch pocket at 60Hz to avoid masking.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_waksploopy',
@@ -865,7 +866,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Scatter on 4th beat transition drops.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_waflute87',
@@ -892,7 +893,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Layers above deep 808s and crisp hi-hats.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wasynthchords',
@@ -919,7 +920,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Forms the emotional bed of the track.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wasaxloop80',
@@ -946,7 +947,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Pairs with boom-bap swing drums.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wabassspoken',
@@ -973,7 +974,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Locks with 55Hz kick with 5ms pre-delay.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wabritishindie',
@@ -1000,7 +1001,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Chop the first hit for an instant live kick.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wametroclosed',
@@ -1027,7 +1028,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Pair with 90s Open Hat Sizzle on the offbeats.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wa90sopen',
@@ -1054,7 +1055,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Choke automatically when the next closed hat triggers.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_watrapcrack',
@@ -1081,7 +1082,7 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Stack with WA Studio Handclap for full stereo width.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   },
   {
     id: 's_wastudioclap',
@@ -1108,9 +1109,11 @@ export const DEFAULT_COSMOS_FACTORY_SAMPLES: SampleVaultItem[] = [
       pairingTips: 'Nudge 12ms ahead of snare for maximum perceived impact.'
     },
     uploadedAt: new Date().toISOString(),
-    userEmail: 'coldestconcept@gmail.com'
+    source: 'factory'
   }
 ];
+
+export const DEFAULT_COSMOS_FACTORY_SAMPLES = DEFAULT_VAULT_FACTORY_SAMPLES;
 
 export function getKitSlotList(slots?: MatchedBeatKit['slots']): Array<{
   trackKey: string;
@@ -1225,9 +1228,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
     try {
       const saved = localStorage.getItem('bg_sample_vault_items');
       const parsed = saved ? JSON.parse(saved) : [];
-      return parsed && parsed.length > 0 ? parsed : DEFAULT_COSMOS_FACTORY_SAMPLES;
+      return parsed && parsed.length > 0 ? parsed : DEFAULT_VAULT_FACTORY_SAMPLES;
     } catch {
-      return DEFAULT_COSMOS_FACTORY_SAMPLES;
+      return DEFAULT_VAULT_FACTORY_SAMPLES;
     }
   });
 
@@ -1242,8 +1245,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
   const [playingSampleId, setPlayingSampleId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // File input
+  // File & folder inputs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const [targetCategory] = useState<DrumOneShotCategory>('kicks');
 
   // Google Drive Folder Import State
@@ -1328,17 +1332,20 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
       } catch (e) {
         console.warn('LocalStorage save failed:', e);
       }
-      // Quietly keep the persistent backend vault share endpoint in sync when real user samples are loaded
-      if (samples !== DEFAULT_COSMOS_FACTORY_SAMPLES && samples.length > DEFAULT_COSMOS_FACTORY_SAMPLES.length) {
+      // Quietly keep the persistent backend vault share endpoint in sync when the signed-in user has curated samples
+      const hasCuratedUserSamples =
+        samples.some(s => s.source === 'user_upload' || s.source === 'google_drive') ||
+        samples.length > DEFAULT_VAULT_FACTORY_SAMPLES.length;
+      const activeEmail = currentUser?.email || user?.email;
+      if (activeEmail && hasCuratedUserSamples) {
         const timer = window.setTimeout(() => {
-          const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
-          const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
+          const driveFolderId = detectedFolderId || '';
           const compacted = compactVaultForSync(samples, activeGearRackPlugins);
           fetch('/api/vault/sync', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              userEmail,
+              userEmail: activeEmail,
               folderId: driveFolderId,
               ...compacted
             })
@@ -1547,7 +1554,19 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
     setErrorMessage(null);
     setSuccessNotice(null);
 
-    const fileList = Array.from(files);
+    const fileList = Array.from(files).filter((file) => {
+      const n = file.name.toLowerCase();
+      return (
+        file.type.startsWith('audio/') ||
+        /\.(wav|mp3|aif|aiff|flac|m4a|ogg)$/i.test(n)
+      );
+    });
+    if (fileList.length === 0) {
+      setIsAnalyzing(false);
+      setErrorMessage('No supported audio files (.wav, .mp3, .aif, .flac, .m4a, .ogg) were found.');
+      return;
+    }
+
     let addedCount = 0;
     const currentSamples = [...samples];
 
@@ -1561,7 +1580,7 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
 
         // Step 2: Categorization & AI Harmonic Reasoning
         const localBlobUrl = URL.createObjectURL(file);
-        const category = inferCosmosCategory(file.name, acoustic);
+        const category = inferVaultCategory(file.name, acoustic);
 
         setAnalyzeStatus(`[${i + 1}/${fileList.length}] Generating key & pocket guidance for "${file.name}"...`);
         const aiAnalysis = await getSafeAiGuidance(file.name, category, acoustic);
@@ -1588,8 +1607,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
           tags: aiAnalysis.tags,
           guidance: aiAnalysis.guidance,
           fileUrl: localBlobUrl,
+          source: 'user_upload',
           uploadedAt: new Date().toISOString(),
-          userEmail: currentUser?.email || 'coldestconcept@gmail.com'
+          userEmail: currentUser?.email || user?.email || undefined
         };
 
         // Step 4: Sync to Google Drive if connected
@@ -1624,6 +1644,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
 
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
+    }
+    if (folderInputRef.current) {
+      folderInputRef.current.value = '';
     }
   };
 
@@ -1748,7 +1771,7 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
           const audioFile = new File([item.blob], item.name, { type: item.mimeType });
           const { acoustic } = await analyzeOneShotAudio(audioFile);
 
-          const cat: DrumOneShotCategory = inferCosmosCategory(item.name, acoustic);
+          const cat: DrumOneShotCategory = inferVaultCategory(item.name, acoustic);
 
           const aiAnalysis = await getSafeAiGuidance(item.name, cat, acoustic);
 
@@ -1775,8 +1798,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
             tags: aiAnalysis.tags,
             guidance: aiAnalysis.guidance,
             fileUrl: localBlobUrl,
+            source: 'google_drive',
             uploadedAt: new Date().toISOString(),
-            userEmail: currentUser?.email || 'coldestconcept@gmail.com'
+            userEmail: currentUser?.email || user?.email || undefined
           };
 
           if (token) {
@@ -1903,8 +1927,8 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
         // Accurate Web Audio DSP analysis (fundamental Hz, key, crest, attack, decay, centroid)
         const { acoustic } = await analyzeOneShotAudio(audioFile);
 
-        // Acoustic + Name intelligent categorization (Waves COSMOS standard, distinguishing open vs closed hats)
-        const targetCat: DrumOneShotCategory = inferCosmosCategory(fileMeta.name, acoustic);
+        // Acoustic + Name intelligent categorization (distinguishing open vs closed hats)
+        const targetCat: DrumOneShotCategory = inferVaultCategory(fileMeta.name, acoustic);
         const destinationFolderId = categoryFolderMap[targetCat];
 
         // Native Zero-Duplication Move via Google Drive API
@@ -1942,8 +1966,9 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
           fileUrl: localBlobUrl,
           driveFileId: fileMeta.id,
           driveFolderId: destinationFolderId,
+          source: 'google_drive',
           uploadedAt: new Date().toISOString(),
-          userEmail: currentUser?.email || 'coldestconcept@gmail.com'
+          userEmail: currentUser?.email || user?.email || undefined
         };
 
         newSamples.unshift(newVaultItem);
@@ -2514,8 +2539,13 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
       return;
     }
 
-    const driveFolderId = detectedFolderId || '178NNk_i40urru5sLBDQ-4cAsqeInVHl3';
-    const userEmail = currentUser?.email || user?.email || 'coldestconcept@gmail.com';
+    const userEmail = currentUser?.email || user?.email;
+    if (!userEmail) {
+      setErrorMessage('Please sign in first to sync your private Sample Vault link.');
+      return;
+    }
+
+    const driveFolderId = detectedFolderId || '';
 
     let syncedOk = false;
     let syncErrorDetail = '';
@@ -2539,7 +2569,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
       syncErrorDetail = err?.message || 'network error';
     }
 
-    // Group sample names by category so the AI receives exact real file names in chat
+    // Group sample names by category so Studio Session receives exact real file names
     const catGroup: Record<string, string[]> = {};
     samples.forEach(s => {
       const cat = s.category;
@@ -2553,14 +2583,14 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
     const shareOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://www.beatgangsta.com';
     const driverLink = [
-      `${shareOrigin}/api/vault/share?user=${encodeURIComponent(userEmail)}&folder=${driveFolderId}&count=${samples.length}&gear=${activeGearRackPlugins.length}&format=text&limit=3000`,
+      `${shareOrigin}/api/vault/share?user=${encodeURIComponent(userEmail)}&folder=${encodeURIComponent(driveFolderId)}&count=${samples.length}&gear=${activeGearRackPlugins.length}&format=text&limit=3000`,
       `[VAULT_SAMPLE_MANIFEST]:`,
       ...manifestLines
     ].join('\n');
 
     navigator.clipboard.writeText(driverLink);
     if (syncedOk) {
-      setSuccessNotice(`Synced & saved ${samples.length} samples to backend! Copied working Studio Access Link + Manifest.`);
+      setSuccessNotice(`Synced & saved ${samples.length} samples! Copied private owner/admin Vault link & manifest.`);
     } else {
       setErrorMessage(`Copied manifest to clipboard, but backend sync failed (${syncErrorDetail || 'unknown error'}).`);
     }
@@ -2653,10 +2683,10 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
     // 6. Tag Pills Ribbon Filter
     if (selectedTagPills.length > 0) {
-      const cosmosTags = getSampleCosmosTags(sample).map(t => t.toLowerCase());
+      const vaultTags = getSampleVaultTags(sample).map(t => t.toLowerCase());
       const hasMatch = selectedTagPills.some(pill => {
         const p = pill.toLowerCase();
-        return cosmosTags.includes(p) || sample.tags.some(t => t.toLowerCase() === p);
+        return vaultTags.includes(p) || sample.tags.some(t => t.toLowerCase() === p);
       });
       if (!hasMatch) return false;
     }
@@ -2667,8 +2697,8 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
       const matchName = sample.name.toLowerCase().includes(q);
       const matchType = sample.exactType.toLowerCase().includes(q);
       const matchTag = sample.tags.some(t => t.toLowerCase().includes(q));
-      const matchCosmos = getSampleCosmosTags(sample).some(t => t.toLowerCase().includes(q));
-      if (!matchName && !matchType && !matchTag && !matchCosmos) return false;
+      const matchVaultTags = getSampleVaultTags(sample).some(t => t.toLowerCase().includes(q));
+      if (!matchName && !matchType && !matchTag && !matchVaultTags) return false;
     }
     return true;
   });
@@ -2700,24 +2730,25 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
         className={`w-full max-w-7xl h-[94dvh] max-h-[94dvh] flex flex-col rounded-3xl sm:rounded-[3rem] border ${currentTheme.container} overflow-hidden relative font-sans select-none shadow-2xl transition-all duration-300`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* WAVES COSMOS TOP HEADER BAR */}
+        {/* BEATGANGSTA SAMPLE VAULT HEADER BAR */}
         <div className={`px-3 sm:px-5 py-2.5 sm:py-3 border-b flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 ${currentTheme.headerBg}`}>
           {/* Logo & Brand */}
           <div className="flex items-center gap-2 sm:gap-3">
             <div 
-              className="flex items-center gap-1.5 cursor-pointer group"
+              className="flex items-center gap-2 cursor-pointer group"
               onClick={() => setActiveTab('vault')}
             >
-              <span className={`text-base sm:text-xl font-black tracking-widest flex items-center ${currentTheme.titleGradient}`}>
-                C
-                <span className={`inline-flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 mx-0.5 rounded-full ${currentTheme.discBg}`}>
-                  <Disc className="w-3 h-3 sm:w-3.5 sm:h-3.5 animate-spin-slow" />
+              <span className={`inline-flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-2xl border ${currentTheme.discBg}`}>
+                <Disc className="w-4 h-4 animate-spin-slow" />
+              </span>
+              <div className="flex flex-col">
+                <span className={`text-sm sm:text-base font-black uppercase tracking-tight leading-tight ${currentTheme.titleGradient}`}>
+                  Sample Vault
                 </span>
-                SMOS
-              </span>
-              <span className={`text-[10px] font-mono tracking-wider ml-1 hidden sm:inline ${currentTheme.subtitle}`}>
-                Sample Finder
-              </span>
+                <span className={`text-[10px] font-bold uppercase tracking-widest hidden sm:inline ${currentTheme.subtitle}`}>
+                  BeatGangsta One-Shot Library
+                </span>
+              </div>
             </div>
           </div>
 
@@ -2909,9 +2940,9 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
           </div>
         </div>
 
-        {/* SUB-BAR 1: TAG PILLS RIBBON (Exact pills from Waves COSMOS screenshot) */}
+        {/* SUB-BAR 1: TAG PILLS RIBBON */}
         <div className={`px-5 py-2 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 ${currentTheme.tagRibbonBg}`}>
-          {COSMOS_TAG_PILLS.map((tag) => {
+          {VAULT_TAG_PILLS.map((tag) => {
             const isSelected = selectedTagPills.includes(tag.toLowerCase());
             return (
               <button
@@ -2966,14 +2997,14 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                 className={`flex items-center gap-1.5 transition-colors ${currentTheme.dropdownBtn}`}
               >
                 <span className={activeCategory !== 'all' ? 'font-bold' : ''}>
-                  {activeCategory === 'all' ? 'Instruments' : COSMOS_CATEGORIES.find(c => c.id === activeCategory)?.label}
+                  {activeCategory === 'all' ? 'Instruments' : VAULT_CATEGORIES.find(c => c.id === activeCategory)?.label}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 opacity-70" />
               </button>
 
               {isInstrumentsOpen && (
                 <div className={`absolute top-8 left-0 z-50 w-52 p-2 rounded-2xl border shadow-2xl space-y-1 animate-in fade-in ${currentTheme.dropdownMenu}`}>
-                  {COSMOS_CATEGORIES.map((cat) => (
+                  {VAULT_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
                       onClick={() => {
@@ -3104,13 +3135,13 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
               <List className="w-4 h-4" />
             </button>
 
-            {/* 3. Cosmos Galaxy View (Orbital rings / Atom) */}
+            {/* 3. Acoustic Map View */}
             <button
               onClick={() => setCosmosViewMode('map')}
               className={`min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-full border flex items-center justify-center transition-all ${
                 cosmosViewMode === 'map' ? currentTheme.viewModeActive : currentTheme.viewModeInactive
               }`}
-              title="Cosmos Galaxy 2D Map"
+              title="2D Acoustic Space Map"
             >
               <Disc className="w-4 h-4" />
             </button>
@@ -3201,13 +3232,13 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   </div>
                 </div>
 
-                {/* Section: COSMOS Categorized Folders */}
+                {/* Section: Categorized Folders */}
                 <div className="p-3">
                   <span className={`text-[10px] font-bold uppercase tracking-wider block mb-2 ${currentTheme.sidebarSubtext}`}>
                     Acoustic One-Shot Folders
                   </span>
                   <div className="space-y-1">
-                    {COSMOS_CATEGORIES.filter(c => c.id !== 'all').map(cat => {
+                    {VAULT_CATEGORIES.filter(c => c.id !== 'all').map(cat => {
                       const isToggled = folderToggles[cat.id] !== false;
                       const count = categoryCounts[cat.id] ?? 0;
                       return (
@@ -3243,18 +3274,20 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                 </div>
               </div>
 
-              {/* Bottom Sidebar Status & Sample Counter (Exact match to screenshot!) */}
+              {/* Bottom Sidebar Status & Sample Counter */}
               <div className={`p-3 border-t space-y-2 ${currentTheme.sidebarBorder}`}>
-                <div className={`p-2 rounded-xl border text-[11px] font-sans ${currentTheme.sidebarStatusCard}`}>
-                  <span className="font-bold block">New COSMOS Version</span>
-                  <span className="text-[10px] opacity-80 block">VIP Sync Active • Rescan Clean</span>
+                <div className={`p-2.5 rounded-2xl border text-[11px] font-sans ${currentTheme.sidebarStatusCard}`}>
+                  <span className="font-bold block">Vault Cloud Sync</span>
+                  <span className="text-[10px] opacity-80 block">
+                    {samples.filter(s => s.source === 'user_upload' || s.source === 'google_drive').length} custom one-shots loaded
+                  </span>
                   <button
                     onClick={() => {
                       if (accessToken) loadFromDrive(accessToken);
                     }}
-                    className={`text-[10px] hover:underline mt-0.5 block ${currentTheme.accentText}`}
+                    className={`text-[10px] font-bold hover:underline mt-0.5 block ${currentTheme.accentText}`}
                   >
-                    Update / Sync now
+                    Sync with Google Drive
                   </button>
                 </div>
 
@@ -3266,7 +3299,60 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
             {/* CENTRAL MAIN CONTENT AREA */}
             <div className={`flex-1 flex flex-col overflow-hidden ${currentTheme.mainContentBg}`}>
-              {/* VIEW 1: LIST VIEW (1:1 with Waves COSMOS screenshot) */}
+              {/* RECIPE-STYLE UPLOAD BAR & CATEGORY CHIPS */}
+              <div className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${currentTheme.uploadBg}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isAnalyzing}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-black transition-all shadow-sm active:scale-95 disabled:opacity-50 ${currentTheme.tabVaultActive}`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isAnalyzing ? (analyzeStatus || 'Analyzing...') : 'Upload One-Shots (.wav/.mp3)'}</span>
+                  </button>
+                  <button
+                    onClick={() => folderInputRef.current?.click()}
+                    disabled={isAnalyzing}
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition-all active:scale-95 disabled:opacity-50 ${currentTheme.toolBtnInactive}`}
+                  >
+                    <FolderInput className="w-3.5 h-3.5" />
+                    <span>Upload Folder</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="audio/*,.wav,.mp3,.aif,.aiff,.flac,.m4a,.ogg"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    {...({ webkitdirectory: '', directory: '', multiple: true } as any)}
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none max-w-full">
+                  {VAULT_CATEGORIES.slice(0, 7).map((cat) => (
+                    <button
+                      key={cat.id}
+                      onClick={() => setActiveCategory(cat.id)}
+                      className={`px-2.5 py-1 rounded-2xl text-[11px] font-bold border transition-all shrink-0 flex items-center gap-1.5 ${
+                        activeCategory === cat.id ? currentTheme.catActive : currentTheme.catInactive
+                      }`}
+                    >
+                      <span>{cat.label}</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-mono ${activeCategory === cat.id ? currentTheme.catCountActive : currentTheme.catCountInactive}`}>
+                        {categoryCounts[cat.id] ?? 0}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* VIEW 1: LIST VIEW */}
               {cosmosViewMode === 'list' && (
                 <div className="flex-1 flex flex-col overflow-hidden">
                   {/* Table Column Header */}
@@ -3280,14 +3366,14 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                     {filteredSamples.length === 0 ? (
                       <div className="h-64 flex flex-col items-center justify-center text-center opacity-50 space-y-2">
                         <Disc className="w-12 h-12 opacity-30 animate-spin-slow" />
-                        <p className="text-sm font-bold">No samples match your current COSMOS filters.</p>
+                        <p className="text-sm font-bold">No samples match your current Vault filters.</p>
                         <p className="text-xs font-mono">Try clearing selected tag pills or category filters.</p>
                       </div>
                     ) : (
                       filteredSamples.map((sample) => {
                         const isLoop = isSampleLoop(sample);
                         const isPlaying = playingSampleId === sample.id;
-                        const cosmosTags = getSampleCosmosTags(sample);
+                        const vaultTags = getSampleVaultTags(sample);
 
                         return (
                           <div
@@ -3336,16 +3422,16 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                               </button>
 
 
-                              {/* Sample Title and Pipe-Separated Tags */}
-                              <div className="min-w-0 flex-1 pr-2">
-                                <h4 className={`text-sm font-bold truncate ${currentTheme.tableCellText}`}>
-                                  {sample.name}
-                                </h4>
-                                <p className={`text-xs font-sans tracking-tight truncate mt-0.5 ${currentTheme.tableCellSubtext}`}>
-                                  {cosmosTags.join(' | ')}
-                                </p>
+                                {/* Sample Title and Pipe-Separated Tags */}
+                                <div className="min-w-0 flex-1 pr-2">
+                                  <h4 className={`text-sm font-bold truncate ${currentTheme.tableCellText}`}>
+                                    {sample.name}
+                                  </h4>
+                                  <p className={`text-xs font-sans tracking-tight truncate mt-0.5 ${currentTheme.tableCellSubtext}`}>
+                                    {vaultTags.join(' | ')}
+                                  </p>
+                                </div>
                               </div>
-                            </div>
 
                             {/* Right Column: Key Badge, Punch Hz, Mini Waveform, Duration */}
                             <div className="flex items-center gap-3 text-xs font-mono flex-shrink-0">
@@ -3384,7 +3470,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   {filteredSamples.map((sample) => {
                     const isLoop = isSampleLoop(sample);
                     const isPlaying = playingSampleId === sample.id;
-                    const cosmosTags = getSampleCosmosTags(sample);
+                    const vaultTags = getSampleVaultTags(sample);
 
                     return (
                       <div
@@ -3433,7 +3519,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         <div>
                           <h4 className={`text-xs font-bold truncate ${currentTheme.tableCellText}`}>{sample.name}</h4>
                           <p className={`text-[11px] truncate mt-0.5 ${currentTheme.tableCellSubtext}`}>
-                            {cosmosTags.slice(0, 3).join(' • ')}
+                            {vaultTags.slice(0, 3).join(' • ')}
                           </p>
                         </div>
                       </div>
@@ -3442,7 +3528,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                 </div>
               )}
 
-              {/* VIEW 3: COSMOS GALAXY 2D MAP */}
+              {/* VIEW 3: 2D ACOUSTIC SPACE MAP */}
               {cosmosViewMode === 'map' && (
                 <div className="flex-1 flex flex-col relative overflow-hidden bg-gradient-to-b from-[#020612] via-[#050b1a] to-black">
                   <div className="flex-1 relative overflow-hidden flex items-center justify-center select-none">
@@ -3456,7 +3542,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       }}
                     >
                       <defs>
-                        <radialGradient id="cosmosNebula" cx="50%" cy="50%" r="50%">
+                        <radialGradient id="vaultNebula" cx="50%" cy="50%" r="50%">
                           <stop offset="0%" stopColor="#1e1b4b" stopOpacity="0.4" />
                           <stop offset="50%" stopColor="#0f172a" stopOpacity="0.2" />
                           <stop offset="100%" stopColor="#020617" stopOpacity="0" />
@@ -3470,7 +3556,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         </filter>
                       </defs>
 
-                      <rect width="1000" height="600" fill="url(#cosmosNebula)" />
+                      <rect width="1000" height="600" fill="url(#vaultNebula)" />
 
                       {/* Coordinate Grid Lines */}
                       <line x1="60" y1="540" x2="940" y2="540" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
@@ -3501,7 +3587,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
                       {/* Plotted Star Nodes */}
                       {filteredSamples.map((sample) => {
-                        const catInfo = COSMOS_CATEGORIES.find(c => c.id === sample.category) || COSMOS_CATEGORIES[1];
+                        const catInfo = VAULT_CATEGORIES.find(c => c.id === sample.category) || VAULT_CATEGORIES[1];
                         const bScore = sample.brightnessScore ?? Math.min(100, Math.max(0, ((Math.log10(Math.max(50, sample.punchFrequencyHz || 100)) - 1.69) / 2.38) * 100));
                         const sScore = sample.spaceScore ?? Math.min(100, Math.max(0, ((Math.log10(Math.max(20, sample.decayMs || 100)) - 1.3) / 2.1) * 100));
                         
@@ -3579,7 +3665,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                           <div className="flex items-center gap-2 mb-1">
                             <span
                               className="w-2 h-2 rounded-full"
-                              style={{ backgroundColor: COSMOS_CATEGORIES.find(c => c.id === activeMapSample.category)?.color || '#38bdf8' }}
+                              style={{ backgroundColor: VAULT_CATEGORIES.find(c => c.id === activeMapSample.category)?.color || '#38bdf8' }}
                             />
                             <span className="text-[10px] uppercase font-mono tracking-wider text-sky-300">
                               {activeMapSample.category}
@@ -3835,7 +3921,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                             {slotList.map((slot) => {
                               const isMuted = grooveTrackMutes[slot.trackKey];
                               const isSolo = grooveTrackSolos[slot.trackKey];
-                              const catColor = COSMOS_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
+                              const catColor = VAULT_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
                               const trackPattern = matchedKit.style.pattern[slot.patternKey] || [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
 
                               return (
@@ -3843,7 +3929,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                   key={slot.trackKey}
                                   className={`p-2.5 rounded-xl border flex items-center gap-2 transition-all ${
                                     isMuted
-                                      ? 'bg-black/10 border-black/5 opacity-40'
+                                      ? 'opacity-40 ' + currentTheme.boxCard
                                       : currentTheme.card
                                   }`}
                                 >
@@ -3855,11 +3941,11 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                           className="w-2 h-2 rounded-full flex-shrink-0"
                                           style={{ backgroundColor: catColor }}
                                         />
-                                        <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
+                                        <span className={`text-xs font-bold uppercase tracking-wider truncate ${currentTheme.tableCellText}`}>
                                           {slot.role}
                                         </span>
                                       </div>
-                                      <span className="text-[10px] font-mono text-gray-400 truncate block">
+                                      <span className={`text-[10px] font-mono truncate block ${currentTheme.tableCellSubtext}`}>
                                         {slot.sample.name}
                                       </span>
                                     </div>
@@ -3875,7 +3961,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                         className={`w-7 h-7 sm:w-5 sm:h-5 rounded text-[10px] font-black transition-all ${
                                           isSolo
                                             ? 'bg-amber-400 text-black'
-                                            : 'bg-white/5 hover:bg-white/10 text-gray-400'
+                                            : currentTheme.quickFilterInactive
                                         }`}
                                         title="Solo track"
                                       >
@@ -3891,7 +3977,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                         className={`w-7 h-7 sm:w-5 sm:h-5 rounded text-[10px] font-black transition-all ${
                                           isMuted
                                             ? 'bg-red-500 text-white'
-                                            : 'bg-white/5 hover:bg-white/10 text-gray-400'
+                                            : currentTheme.quickFilterInactive
                                         }`}
                                         title="Mute track"
                                       >
@@ -3899,7 +3985,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                       </button>
                                       <button
                                         onClick={() => handlePlaySample(slot.sample)}
-                                        className="w-7 h-7 sm:w-auto sm:h-auto p-1 rounded text-sky-400 hover:text-white flex items-center justify-center"
+                                        className={`w-7 h-7 sm:w-auto sm:h-auto p-1 rounded flex items-center justify-center ${currentTheme.accentText}`}
                                         title="Trigger sample"
                                       >
                                         <Play className="w-3 h-3 fill-current ml-0.5" />
@@ -3922,8 +4008,8 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                                 ? 'bg-amber-300 shadow-lg shadow-amber-300 scale-105'
                                                 : 'bg-purple-600/80 hover:bg-purple-500'
                                               : isCurrent
-                                                ? 'bg-white/20'
-                                                : (sIdx % 4 === 0 ? 'bg-white/10' : 'bg-white/5')
+                                                ? 'bg-amber-400/25'
+                                                : (sIdx % 4 === 0 ? currentTheme.waveformBox : currentTheme.boxCard)
                                           }`}
                                         >
                                           {isHit && (
@@ -3946,19 +4032,19 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
                       {/* Curated Vault Sample Cards */}
                       <div>
-                        <h4 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-                          <Sparkles className="w-4 h-4 text-purple-400" />
+                        <h4 className={`text-sm font-bold mb-3 flex items-center gap-2 ${currentTheme.tableCellText}`}>
+                          <Sparkles className={`w-4 h-4 ${currentTheme.accentText}`} />
                           <span>Curated One-Shots from Your Drum Vault ({slotList.length})</span>
                         </h4>
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                           {slotList.map((slot) => {
-                            const catColor = COSMOS_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
+                            const catColor = VAULT_CATEGORIES.find(c => c.id === slot.sample.category)?.color || '#38bdf8';
                             const isPlaying = playingSampleId === slot.sample.id;
 
                             return (
                               <div
                                 key={slot.role}
-                                className="p-4 rounded-2xl bg-black/50 border border-purple-500/30 hover:border-purple-400 space-y-2.5 transition-all"
+                                className={`p-4 rounded-2xl border space-y-2.5 transition-all ${currentTheme.card}`}
                               >
                                 <div className="flex items-center justify-between">
                                   <span
@@ -3971,37 +4057,37 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                                   >
                                     {slot.role}
                                   </span>
-                                  <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                                  <span className="text-[10px] font-mono text-emerald-500 font-bold">
                                     {slot.matchScore}% Match
                                   </span>
                                 </div>
 
                                 <div className="flex items-center justify-between">
-                                  <h5 className="text-sm font-bold text-white truncate max-w-[180px]">
+                                  <h5 className={`text-sm font-bold truncate max-w-[180px] ${currentTheme.tableCellText}`}>
                                     {slot.sample.name}
                                   </h5>
                                   <button
                                     onClick={() => handlePlaySample(slot.sample)}
                                     className={`p-2 rounded-xl border transition-all ${
                                       isPlaying
-                                        ? 'bg-sky-400 text-black border-sky-300'
-                                        : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
+                                        ? currentTheme.cardPlayActive
+                                        : currentTheme.cardPlayInactive
                                     }`}
                                   >
                                     {isPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
                                   </button>
                                 </div>
 
-                                <p className="text-xs text-gray-300 font-sans leading-relaxed">
+                                <p className={`text-xs font-sans leading-relaxed ${currentTheme.tableCellSubtext}`}>
                                   {slot.reason}
                                 </p>
 
                                 {slot.uadChain && slot.uadChain.length > 0 && (
-                                  <div className="p-2 rounded-lg bg-black/60 border border-white/10 text-[11px] font-mono text-purple-200">
-                                    <span className="text-[9px] text-gray-400 uppercase block font-bold">
-                                      Recommended UAD Track Processing:
+                                  <div className={`p-2 rounded-lg border text-[11px] font-mono ${currentTheme.uadCarve}`}>
+                                    <span className={`text-[9px] uppercase block font-bold opacity-70 ${currentTheme.accentText}`}>
+                                      Recommended Track Processing:
                                     </span>
-                                    <strong>{slot.uadChain.join(' ➔ ')}</strong>
+                                    <strong>{slot.uadChain.join(' -> ')}</strong>
                                   </div>
                                 )}
                               </div>
@@ -4010,40 +4096,40 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         </div>
                       </div>
 
-                      {/* UAD MASTER DRUM BUS GLUE CHAIN */}
-                      <div className="p-5 rounded-3xl bg-black/70 border border-amber-500/30 space-y-3">
+                      {/* MASTER DRUM BUS GLUE CHAIN */}
+                      <div className={`p-5 rounded-3xl border space-y-3 ${currentTheme.uadBox}`}>
                         <div className="flex items-center gap-2">
-                          <SlidersHorizontal className="w-4 h-4 text-amber-400" />
-                          <h4 className="text-sm font-bold text-white">
-                            UAD Software Master Drum Bus Glue Recipe (Zero Hardware Contaminants)
+                          <SlidersHorizontal className={`w-4 h-4 ${currentTheme.accentText}`} />
+                          <h4 className={`text-sm font-bold ${currentTheme.tableCellText}`}>
+                            Master Drum Bus Glue Recipe
                           </h4>
                         </div>
-                        <p className="text-xs text-gray-400 font-mono">
+                        <p className={`text-xs font-mono ${currentTheme.tableCellSubtext}`}>
                           Exact software parameters exposed on the digital plugin GUI for your master drum bus.
                         </p>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                          <div className="p-3.5 rounded-xl bg-black/60 border border-amber-500/20 space-y-1">
-                            <span className="text-xs font-bold text-amber-300">1. Bus Compression</span>
-                            <p className="text-xs font-mono text-white/90">
+                          <div className={`p-3.5 rounded-xl border space-y-1 ${currentTheme.uadCarve}`}>
+                            <span className={`text-xs font-bold ${currentTheme.accentText}`}>1. Bus Compression</span>
+                            <p className={`text-xs font-mono ${currentTheme.tableCellText}`}>
                               {matchedKit.uadDrumBusRecipe.busCompressor}
                             </p>
                           </div>
-                          <div className="p-3.5 rounded-xl bg-black/60 border border-amber-500/20 space-y-1">
-                            <span className="text-xs font-bold text-amber-300">2. Bus Tonal EQ</span>
-                            <p className="text-xs font-mono text-white/90">
+                          <div className={`p-3.5 rounded-xl border space-y-1 ${currentTheme.uadCarve}`}>
+                            <span className={`text-xs font-bold ${currentTheme.accentText}`}>2. Bus Tonal EQ</span>
+                            <p className={`text-xs font-mono ${currentTheme.tableCellText}`}>
                               {matchedKit.uadDrumBusRecipe.busEq}
                             </p>
                           </div>
-                          <div className="p-3.5 rounded-xl bg-black/60 border border-amber-500/20 space-y-1">
-                            <span className="text-xs font-bold text-amber-300">3. Tape Saturation</span>
-                            <p className="text-xs font-mono text-white/90">
+                          <div className={`p-3.5 rounded-xl border space-y-1 ${currentTheme.uadCarve}`}>
+                            <span className={`text-xs font-bold ${currentTheme.accentText}`}>3. Tape Saturation</span>
+                            <p className={`text-xs font-mono ${currentTheme.tableCellText}`}>
                               {matchedKit.uadDrumBusRecipe.tapeSaturation}
                             </p>
                           </div>
-                          <div className="p-3.5 rounded-xl bg-black/60 border border-amber-500/20 space-y-1">
-                            <span className="text-xs font-bold text-amber-300">4. Pro Glue Tip</span>
-                            <p className="text-xs font-sans text-gray-300">
+                          <div className={`p-3.5 rounded-xl border space-y-1 ${currentTheme.uadCarve}`}>
+                            <span className={`text-xs font-bold ${currentTheme.accentText}`}>4. Pro Glue Tip</span>
+                            <p className={`text-xs font-sans ${currentTheme.tableCellSubtext}`}>
                               {matchedKit.uadDrumBusRecipe.glueTip}
                             </p>
                           </div>
@@ -4060,7 +4146,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
               <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
                 {/* Left Column: Focus Sample Selector & Matches List */}
                 <div className={`w-full md:w-5/12 max-h-[42dvh] md:max-h-none border-b md:border-b-0 md:border-r flex flex-col shrink-0 md:shrink overflow-hidden ${currentTheme.pairingSideBg}`}>
-                  <div className="p-4 border-b border-black/20 bg-black/40">
+                  <div className={`p-4 border-b ${currentTheme.sidebarBorder}`}>
                     <label className={`text-[11px] font-bold uppercase tracking-wider block mb-1.5 ${currentTheme.accentText}`}>
                       1. Select Anchor Sample
                     </label>
@@ -4070,10 +4156,10 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         const target = samples.find(s => s.id === e.target.value);
                         if (target) setPairingFocusSample(target);
                       }}
-                      className={`w-full border rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none ${currentTheme.driveInput}`}
+                      className={`w-full border rounded-xl px-3 py-2 text-xs font-bold focus:outline-none ${currentTheme.driveInput}`}
                     >
                       {samples.map((s) => (
-                        <option key={s.id} value={s.id} className="bg-gray-900 text-white">
+                        <option key={s.id} value={s.id}>
                           [{s.category.toUpperCase()}] {s.name} ({s.detectedKey} • {s.punchFrequencyHz || s.fundamentalHz}Hz)
                         </option>
                       ))}
@@ -4083,8 +4169,8 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       <div className={`mt-3 p-3 rounded-xl border flex items-center justify-between ${currentTheme.pairingAnchorCard}`}>
                         <div>
                           <span className={`text-[10px] font-bold uppercase tracking-widest block opacity-80 ${currentTheme.accentText}`}>Active Anchor</span>
-                          <h4 className="text-xs font-bold text-white">{pairingFocusSample.name}</h4>
-                          <span className="text-[11px] font-mono opacity-90">
+                          <h4 className={`text-xs font-bold ${currentTheme.tableCellText}`}>{pairingFocusSample.name}</h4>
+                          <span className={`text-[11px] font-mono opacity-90 ${currentTheme.tableCellSubtext}`}>
                             Key: {pairingFocusSample.detectedKey} | Punch: {pairingFocusSample.punchFrequencyHz || pairingFocusSample.fundamentalHz}Hz
                           </span>
                         </div>
@@ -4099,11 +4185,11 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   </div>
 
                   {/* Scored Complementary Matches */}
-                  <div className="p-3 border-b border-black/20 flex items-center justify-between">
+                  <div className={`p-3 border-b flex items-center justify-between ${currentTheme.sidebarBorder}`}>
                     <span className={`text-xs font-bold ${currentTheme.accentText}`}>
-                      ⚡ AI Ranked Stack Candidates ({topMatches.length})
+                      AI Ranked Stack Candidates ({topMatches.length})
                     </span>
-                    <span className="text-[10px] font-mono opacity-60">Harmonic & Frequency Sorted</span>
+                    <span className={`text-[10px] font-mono ${currentTheme.tableCellSubtext}`}>Harmonic & Frequency Sorted</span>
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-3 space-y-2">
@@ -4131,23 +4217,23 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="text-xs font-bold text-white truncate">
+                              <span className={`text-xs font-bold truncate ${currentTheme.tableCellText}`}>
                                 {pair.sampleB.name}
                               </span>
                               <span
-                                className={`text-[11px] font-black px-2 py-0.5 rounded-full ${
+                                className={`text-[11px] font-black px-2 py-0.5 rounded-full border ${
                                   isScoreElite
-                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35'
                                     : isScoreGood
-                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                                    : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                                    ? 'bg-amber-500/15 text-amber-500 border-amber-500/35'
+                                    : 'bg-red-500/15 text-red-500 border-red-500/35'
                                 }`}
                               >
                                 {pair.overallScore}% MATCH
                               </span>
                             </div>
 
-                            <div className="flex items-center justify-between text-[11px] font-mono opacity-80">
+                            <div className={`flex items-center justify-between text-[11px] font-mono opacity-85 ${currentTheme.tableCellSubtext}`}>
                               <span>
                                 [{pair.sampleB.category.toUpperCase()}] {pair.sampleB.detectedKey}
                               </span>
@@ -4183,7 +4269,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         </div>
 
                         {/* Player Controls */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-black/60 border border-black/30">
+                        <div className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${currentTheme.boxCard}`}>
                           <button
                             onClick={() => handleDualAuditionPlay(selectedMatch)}
                             className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-xs transition-all shadow-lg active:scale-95 ${
@@ -4226,7 +4312,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         </div>
 
                         {/* Micro-Offset Timing Slider */}
-                        <div className="mt-3 p-3 rounded-xl bg-black/40 border border-black/20">
+                        <div className={`mt-3 p-3 rounded-xl border ${currentTheme.boxCard}`}>
                           <div className="flex items-center justify-between text-xs font-mono mb-1.5">
                             <span className="opacity-90">
                               Micro-Nudge Transient Offset: <strong className={currentTheme.accentText}>{microOffsetMs > 0 ? `+${microOffsetMs}` : microOffsetMs} ms</strong>
@@ -4270,7 +4356,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                           <span className={`text-[10px] font-bold uppercase block mb-1 ${currentTheme.accentText}`}>
                             Sub-Bass Pocket Gap
                           </span>
-                          <div className="text-sm font-black text-emerald-300">
+                          <div className="text-sm font-black text-emerald-500">
                             {selectedMatch.frequencyScore}/100 Clarity
                           </div>
                           <span className="text-[11px] font-mono opacity-80 block mt-1">
@@ -4282,7 +4368,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                           <span className={`text-[10px] font-bold uppercase block mb-1 ${currentTheme.accentText}`}>
                             Envelope Blend
                           </span>
-                          <div className="text-sm font-black text-sky-300">
+                          <div className={`text-sm font-black ${currentTheme.accentText}`}>
                             {selectedMatch.envelopeScore}/100 Synergy
                           </div>
                           <span className="text-[11px] font-mono opacity-80 block mt-1">
@@ -4302,11 +4388,11 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         </p>
                       </div>
 
-                      {/* UAD Mixing Recipe (Strictly Software Controls) */}
+                      {/* Software Mixing Recipe */}
                       <div className={`p-4 rounded-xl border space-y-2.5 ${currentTheme.uadBox}`}>
                         <span className={`text-xs font-black uppercase flex items-center gap-1.5 ${currentTheme.accentText}`}>
                           <Layers className="w-4 h-4" />
-                          <span>UAD Software Mix Chain & Carving Strategy</span>
+                          <span>Software Mix Chain & Carving Strategy</span>
                         </span>
 
                         <div className={`text-xs font-mono leading-relaxed p-3 rounded-lg border ${currentTheme.uadCarve}`}>
@@ -4335,9 +4421,9 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   ) : (
                     <div className="h-full flex flex-col items-center justify-center text-center opacity-50 p-8">
                       <Zap className={`w-12 h-12 mb-3 opacity-30 ${currentTheme.accentText}`} />
-                      <p className="text-sm font-bold text-white">Select a stack candidate on the left</p>
-                      <p className="text-xs font-mono mt-1 opacity-70">
-                        The engine will calculate acoustic pitch intervals, sub frequency masking, and provide the exact UAD software mixing moves.
+                      <p className={`text-sm font-bold ${currentTheme.tableCellText}`}>Select a stack candidate on the left</p>
+                      <p className={`text-xs font-mono mt-1 opacity-70 ${currentTheme.tableCellSubtext}`}>
+                        The engine will calculate acoustic pitch intervals, sub frequency masking, and provide the exact software mixing moves.
                       </p>
                     </div>
                   )}
@@ -4354,7 +4440,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       <FolderInput className="w-6 h-6" />
                     </div>
                     <div>
-                      <h3 className="text-sm sm:text-base font-black uppercase text-white">
+                      <h3 className={`text-sm sm:text-base font-black uppercase ${currentTheme.tableCellText}`}>
                         Move One-Shots from Google Drive Folder
                       </h3>
                       <p className={`text-xs font-mono opacity-80 ${currentTheme.subtitle}`}>
@@ -4364,17 +4450,17 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   </div>
 
                   {!accessToken && (
-                    <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/40 space-y-3 shadow-md">
+                    <div className={`p-4 rounded-2xl border space-y-3 shadow-sm ${currentTheme.boxCard}`}>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-300 shrink-0">
+                          <div className={`p-2.5 rounded-xl shrink-0 ${currentTheme.uploadIcon}`}>
                             <Lock className="w-5 h-5" />
                           </div>
                           <div>
-                            <div className="text-xs font-black text-white uppercase tracking-wider">
+                            <div className={`text-xs font-black uppercase tracking-wider ${currentTheme.tableCellText}`}>
                               Google Drive Authorization Required
                             </div>
-                            <p className="text-[11px] font-mono text-amber-200/80 mt-0.5">
+                            <p className={`text-[11px] font-mono mt-0.5 ${currentTheme.tableCellSubtext}`}>
                               Connect your Google account so BeatGangsta can inspect your folder and move one-shots without duplicating space.
                             </p>
                           </div>
@@ -4382,15 +4468,15 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                         <button
                           onClick={handleGoogleAuth}
                           disabled={isAuthenticating}
-                          className="min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-black font-black text-xs shadow-lg active:scale-95 disabled:opacity-50"
+                          className={`min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-2xl font-black text-xs shadow-md active:scale-95 disabled:opacity-50 ${currentTheme.driveBtn}`}
                         >
                           <Zap className="w-3.5 h-3.5 fill-current" />
                           <span>{isAuthenticating ? 'Authorizing...' : 'Authorize Google Drive Now'}</span>
                         </button>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-black/40 border border-amber-500/30 text-[11px] font-mono text-amber-300/90 leading-relaxed">
-                        ⚠️ <strong>If Google shows "Google hasn't verified this app":</strong> You are the developer (<code className="text-white">coldestconcept@gmail.com</code>). Simply tap <strong className="text-white underline">"Advanced"</strong> on the bottom-left of that screen &rarr; then tap <strong className="text-white underline">"Go to Coldest Concept's Apps (unsafe)"</strong> &rarr; tap <strong className="text-white underline">"Continue"</strong>.
+                      <div className={`p-2.5 rounded-xl border text-[11px] font-mono leading-relaxed ${currentTheme.guidanceCard}`}>
+                        If Google asks to confirm an unverified preview screen during testing, click <strong>"Advanced"</strong> then continue to grant your own Google Drive read/write permissions.
                       </div>
                     </div>
                   )}
@@ -4423,12 +4509,12 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
                   {/* Detected Folder Header */}
                   {detectedFolderName && (
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-white/10 text-xs font-mono">
-                      <div className="flex items-center gap-2 text-white">
+                    <div className={`flex items-center justify-between p-3 rounded-xl border text-xs font-mono ${currentTheme.boxCard}`}>
+                      <div className={`flex items-center gap-2 ${currentTheme.tableCellText}`}>
                         <Folder className={`w-4 h-4 ${currentTheme.accentText}`} />
                         <span>Source: <strong className={currentTheme.accentText}>"{detectedFolderName}"</strong></span>
                       </div>
-                      <span className="opacity-70 text-[11px]">
+                      <span className={`text-[11px] ${currentTheme.tableCellSubtext}`}>
                         Scanned {totalScannedFolders} folder{totalScannedFolders > 1 ? 's' : ''} recursively
                       </span>
                     </div>
@@ -4440,21 +4526,21 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                   <div className={`p-6 rounded-3xl border space-y-4 ${currentTheme.driveContainer}`}>
                     <div className="flex items-center gap-2">
                       <Archive className={`w-5 h-5 ${currentTheme.accentText}`} />
-                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">
+                      <h4 className={`text-sm font-bold uppercase tracking-wider ${currentTheme.tableCellText}`}>
                         Drum Kit Zip Archives Found ({scannedZipFiles.length})
                       </h4>
                     </div>
                     <p className={`text-xs font-mono opacity-80 ${currentTheme.subtitle}`}>
-                      BeatGangsta can extract .wav / .mp3 one-shots directly from these zip archives in memory, run AI harmonic analysis, and add them to your Vault.
+                      BeatGangsta can extract .wav / .mp3 one-shots directly from these zip archives in memory, run harmonic analysis, and add them to your Vault.
                     </p>
 
                     {isUnpackingZip && (
-                      <div className="p-4 rounded-xl bg-black/60 border border-sky-500/40 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-mono text-sky-300">
+                      <div className={`p-4 rounded-xl border space-y-2 ${currentTheme.boxCard}`}>
+                        <div className={`flex items-center justify-between text-xs font-mono ${currentTheme.accentText}`}>
                           <span>Unpacking Progress</span>
                           <span className="truncate max-w-[280px]">{unpackProgress.fileName}</span>
                         </div>
-                        <div className="w-full h-2 rounded-full bg-black/60 overflow-hidden">
+                        <div className="w-full h-2 rounded-full bg-black/20 overflow-hidden">
                           <div
                             className={`h-full transition-all duration-300 ${currentTheme.progressBar}`}
                             style={{
@@ -4473,14 +4559,14 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       {scannedZipFiles.map((zip) => (
                         <div
                           key={zip.id}
-                          className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-black/40 border border-black/30"
+                          className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${currentTheme.boxCard}`}
                         >
                           <div className="flex items-center gap-2.5">
-                            <Archive className="w-4 h-4 text-amber-400" />
+                            <Archive className="w-4 h-4 text-amber-500" />
                             <div>
-                              <div className="text-xs font-bold text-white">{zip.name}</div>
+                              <div className={`text-xs font-bold ${currentTheme.tableCellText}`}>{zip.name}</div>
                               {zip.size && (
-                                <div className="text-[10px] font-mono opacity-60">
+                                <div className={`text-[10px] font-mono ${currentTheme.tableCellSubtext}`}>
                                   {(zip.size / (1024 * 1024)).toFixed(1)} MB
                                 </div>
                               )}
@@ -4502,18 +4588,18 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
 
                 {/* Discovered Non-Audio Items Card (Override Available) */}
                 {scannedNonAudio.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-3">
+                  <div className={`p-4 rounded-2xl border space-y-3 ${currentTheme.boxCard}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <FileQuestion className="w-4 h-4 text-amber-400" />
-                        <span className="text-xs font-bold text-white">
+                        <FileQuestion className="w-4 h-4 text-amber-500" />
+                        <span className={`text-xs font-bold ${currentTheme.tableCellText}`}>
                           Discovered Other File Formats ({scannedNonAudio.length})
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => setShowNonAudioFiles(!showNonAudioFiles)}
-                          className="text-[11px] font-mono text-sky-400 hover:underline"
+                          className={`text-[11px] font-mono hover:underline ${currentTheme.accentText}`}
                         >
                           {showNonAudioFiles ? 'Hide List' : 'View File Names'}
                         </button>
@@ -4527,7 +4613,7 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                     </div>
 
                     {showNonAudioFiles && (
-                      <div className="max-h-36 overflow-y-auto space-y-1 text-xs font-mono opacity-80 p-2 rounded bg-black/40">
+                      <div className={`max-h-36 overflow-y-auto space-y-1 text-xs font-mono p-2 rounded border ${currentTheme.uadCarve}`}>
                         {scannedNonAudio.map((f) => (
                           <div key={f.id} className="flex items-center justify-between">
                             <span className="truncate max-w-[320px]">{f.name}</span>
@@ -4550,16 +4636,16 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-bold text-white">
+                            <h4 className={`text-sm font-bold ${currentTheme.tableCellText}`}>
                               Discovered Audio Files ({scannedFiles.length})
                             </h4>
                             {alreadyMigratedCount > 0 && (
-                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/35">
                                 {alreadyMigratedCount} In Vault
                               </span>
                             )}
                             {pendingMigrateCount > 0 && (
-                              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40">
+                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${currentTheme.badgeKey}`}>
                                 {pendingMigrateCount} Pending
                               </span>
                             )}
@@ -4580,8 +4666,8 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                               <span>Pause Migration</span>
                             </button>
                           ) : pendingMigrateCount === 0 ? (
-                            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold font-mono">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-500 text-xs font-bold font-mono">
+                              <CheckCircle2 className="w-4 h-4" />
                               <span>100% Migrated to Vault</span>
                             </div>
                           ) : (
@@ -4601,54 +4687,54 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       </div>
 
                       {/* Engine Mode Selector */}
-                      <div className="p-3 rounded-2xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-gray-300 font-bold flex items-center gap-1.5">
-                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                      <div className={`p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs ${currentTheme.boxCard}`}>
+                        <span className={`font-bold flex items-center gap-1.5 ${currentTheme.tableCellText}`}>
+                          <Zap className={`w-3.5 h-3.5 ${currentTheme.accentText}`} />
                           Research Mode:
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => setMigrationMode('fast_studio_dsp')}
-                            className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all ${
+                            className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all border ${
                               migrationMode === 'fast_studio_dsp'
-                                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/30'
-                                : 'bg-black/50 text-gray-400 hover:text-white'
+                                ? currentTheme.tabVaultActive
+                                : currentTheme.quickFilterInactive
                             }`}
-                            title="Zero AI tokens used. Computes exact pitch, key, punch Hz, and UAD Pultec/1176/Neve recipes instantly without 429 limits."
+                            title="Zero tokens used. Computes exact pitch, key, punch Hz, and channel recipes instantly."
                           >
-                            ⚡ Full Studio DSP (0 Tokens, Fast)
+                            Full Studio DSP (Fast)
                           </button>
                           <button
                             onClick={() => setMigrationMode('studio_live_ai')}
-                            className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all ${
+                            className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-all border ${
                               migrationMode === 'studio_live_ai'
-                                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                                : 'bg-black/50 text-gray-400 hover:text-white'
+                                ? currentTheme.tabVaultActive
+                                : currentTheme.quickFilterInactive
                             }`}
-                            title="Calls Gemini AI per file for extra descriptive archetype labels (subject to token limits)."
+                            title="Deep acoustic descriptor enrichment per file."
                           >
-                            🤖 Studio + Live AI
+                            Studio + Deep Analysis
                           </button>
                         </div>
                       </div>
 
                       {/* Checkpoint Resumption Banner */}
                       {alreadyMigratedCount > 0 && pendingMigrateCount > 0 && !isMigratingDriveFolder && (
-                        <div className="p-3 rounded-xl bg-sky-950/40 border border-sky-500/40 text-xs font-mono text-sky-200 flex items-center justify-between">
+                        <div className={`p-3 rounded-xl border text-xs font-mono flex items-center justify-between ${currentTheme.guidanceCard}`}>
                           <span>
-                            💾 <strong>Checkpoint Active:</strong> {alreadyMigratedCount} files from this folder are already safely stored in your Vault. Resuming will start on pending file #{alreadyMigratedCount + 1}.
+                            <strong>Checkpoint Active:</strong> {alreadyMigratedCount} files from this folder are already safely stored in your Vault. Resuming will start on pending file #{alreadyMigratedCount + 1}.
                           </span>
                         </div>
                       )}
 
                       {/* Active Migration Progress Bar */}
                       {isMigratingDriveFolder && (
-                        <div className="p-4 rounded-xl bg-black/60 border border-amber-500/40 space-y-2">
-                          <div className="flex items-center justify-between text-xs font-mono text-amber-300">
+                        <div className={`p-4 rounded-xl border space-y-2 ${currentTheme.boxCard}`}>
+                          <div className={`flex items-center justify-between text-xs font-mono ${currentTheme.accentText}`}>
                             <span>Progress: {migrationProgress.current} / {migrationProgress.total}</span>
                             <span className="truncate max-w-[250px]">{migrationProgress.fileName}</span>
                           </div>
-                          <div className="w-full h-2 rounded-full bg-black/60 overflow-hidden">
+                          <div className="w-full h-2 rounded-full bg-black/20 overflow-hidden">
                             <div 
                               className={`h-full transition-all duration-300 ${currentTheme.progressBar}`}
                               style={{ width: `${(migrationProgress.current / migrationProgress.total) * 100}%` }}
@@ -4658,15 +4744,15 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       )}
 
                     {migrationRejections.length > 0 && (
-                      <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-500/40 space-y-2">
-                        <span className="text-xs font-bold text-amber-300 block">
-                          ⚠️ Guardrail Rejections (Kept in Original Folder):
+                      <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-2">
+                        <span className="text-xs font-bold text-amber-500 block">
+                          Guardrail Rejections (Kept in Original Folder):
                         </span>
-                        <div className="max-h-36 overflow-y-auto space-y-1 text-xs font-mono text-amber-200/80">
+                        <div className="max-h-36 overflow-y-auto space-y-1 text-xs font-mono">
                           {migrationRejections.map((rej, idx) => (
                             <div key={idx} className="flex items-center justify-between">
                               <span className="truncate max-w-[300px]">{rej.name}</span>
-                              <span className="text-amber-400/90 text-[10px]">{rej.reason}</span>
+                              <span className="text-amber-500 text-[10px]">{rej.reason}</span>
                             </div>
                           ))}
                         </div>
@@ -4677,17 +4763,17 @@ Pairing Tips: ${sample.guidance.pairingTips}`;
                       {scannedFiles.map((file) => (
                         <div
                           key={file.id}
-                          className="flex items-center justify-between p-2.5 rounded-lg bg-black/40 border border-black/30 text-xs font-mono"
+                          className={`flex items-center justify-between p-2.5 rounded-lg border text-xs font-mono ${currentTheme.boxCard}`}
                         >
                           <div className="flex items-center gap-2 truncate max-w-[350px]">
                             {file.subfolderName && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-white/80">
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded border ${currentTheme.badgeKey}`}>
                                 {file.subfolderName}
                               </span>
                             )}
-                            <span className="text-white truncate">{file.name}</span>
+                            <span className={`truncate ${currentTheme.tableCellText}`}>{file.name}</span>
                           </div>
-                          <span className="opacity-60 text-[11px]">{file.mimeType}</span>
+                          <span className={`text-[11px] ${currentTheme.tableCellSubtext}`}>{file.mimeType}</span>
                         </div>
                       ))}
                     </div>

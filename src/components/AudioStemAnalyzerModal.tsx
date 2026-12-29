@@ -24,7 +24,7 @@ import { isNeuralModelCached, hasWebGpuSupport, OnnxExecutionMode } from '../uti
 import { extractNotesFromAudioBuffer, extractDrumPatternFromAudioBuffer } from '../utils/audioPitchAnalyzer';
 import { audioBufferToWavBlob } from '../utils/wavEncoder';
 import { BeatRecipe, SampleVaultItem } from '../types';
-import { DEFAULT_COSMOS_FACTORY_SAMPLES } from './SampleVaultModal';
+import { DEFAULT_VAULT_FACTORY_SAMPLES } from './SampleVaultModal';
 import { repairWavyVocalBuffer } from '../utils/stemArtifactRepair';
 import { yieldToMain } from '../utils/yieldToMain';
 import {

@@ -62,11 +62,22 @@ export const generateIndividualMidiFiles = async (recipe: BeatRecipe): Promise<{
   return files;
 };
 
+export interface StudioMidiZipBundle {
+  sessionTitle?: string;
+  matchedVaultSamples?: SampleVaultItem[];
+  presetFiles?: { fileName: string; bytes: Uint8Array }[];
+  bgChainJson?: Record<string, any>;
+  powerShellScript?: string;
+  shellScript?: string;
+  studioMixGuideText?: string;
+}
+
 export const generateAllMidiZip = async (
   recipe: BeatRecipe,
   dawType?: string | null,
   stemWavs?: Record<string, Blob>,
-  onProgress?: (progressPct: number) => void
+  onProgress?: (progressPct: number) => void,
+  studioBundle?: StudioMidiZipBundle
 ): Promise<Blob> => {
   const JSZip = await getJSZip();
   const zip = new JSZip();
@@ -75,18 +86,19 @@ export const generateAllMidiZip = async (
     const audioFolder = zip.folder("Audio_Stems_WAV");
     if (audioFolder) {
       for (const [filename, blob] of Object.entries(stemWavs)) {
-        // Pass Blob directly to JSZip; avoid calling blob.arrayBuffer() to prevent 460MB memory duplication
+        // Pass Blob directly to JSZip; avoid calling blob.arrayBuffer() to prevent memory duplication
         audioFolder.file(filename, blob);
       }
     }
   }
   const bpm = recipe.bpm || 120;
-  const safeTitle = recipe.title.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+  const safeTitle = (studioBundle?.sessionTitle || recipe.title).replace(/[^a-z0-9]/gi, '_').toLowerCase();
   const calculatedBars = recipe.totalBars || (recipe.audioDuration && recipe.bpm ? Math.ceil((recipe.audioDuration * recipe.bpm) / 240) : undefined);
   const fullArrangement = getFullSongArrangement(recipe.detectedSectionLengths, calculatedBars);
   const totalArrangementBars = calculatedBars || fullArrangement.reduce((sum, p) => sum + p.bars, 0);
   const targetTotalBars = totalArrangementBars;
 
+  const midiTarget = studioBundle ? (zip.folder('01_MIDI_Stems') || zip) : zip;
   let fileIndex = 1;
 
   // 1. Separate Full Song Drum MIDIs (Kick, Snare, HiHats, OpenHat, Percussion)
@@ -103,7 +115,7 @@ export const generateAllMidiZip = async (
       const drumBytes = generateFullSongDrumPartMidi(recipe.drumPatterns, dp.key, recipe.title, bpm, recipe.detectedSectionLengths, targetTotalBars);
       if (drumBytes && drumBytes.length > 0) {
         const trackNum = String(fileIndex++).padStart(2, '0');
-        zip.file(`${trackNum}_${safeTitle}_${dp.name}_FullSong.mid`, drumBytes);
+        midiTarget.file(`${trackNum}_${safeTitle}_${dp.name}_FullSong.mid`, drumBytes);
       }
     }
   }
@@ -117,7 +129,7 @@ export const generateAllMidiZip = async (
       const midiBytes = write.buildFile();
       const safeInstName = ing.name.replace(/[^a-z0-9]/gi, '_');
       const trackNum = String(fileIndex++).padStart(2, '0');
-      zip.file(`${trackNum}_${safeTitle}_${safeInstName}_FullSong.mid`, midiBytes);
+      midiTarget.file(`${trackNum}_${safeTitle}_${safeInstName}_FullSong.mid`, midiBytes);
     }
   });
 
@@ -240,62 +252,120 @@ export const generateAllMidiZip = async (
 
   zip.file(`INSTRUMENT_SOUND_DESIGN_AND_MIX_GUIDE.txt`, guideText);
 
+  if (studioBundle?.studioMixGuideText) {
+    zip.file(`00_BeatGangsta_Studio_Mix_Guide.txt`, studioBundle.studioMixGuideText);
+  }
+
   // 4. Sample Vault One-Shot Sampler Mappings
   try {
-    const rawVault = typeof window !== 'undefined' ? localStorage.getItem('bg_sample_vault_items') : null;
-    if (rawVault) {
-      const parsed = JSON.parse(rawVault);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const matchedKit = matchBeatKitFromVault(recipe.title, parsed, undefined, bpm);
-        const padSlots = [
-          { pad: 'Pad 1 (C1 / Note 36)', role: 'Kick Drum', data: matchedKit.slots.kick },
-          { pad: 'Pad 2 (D1 / Note 38)', role: 'Snare / Main Clap', data: matchedKit.slots.snareClap },
-          { pad: 'Pad 3 (F#1 / Note 42)', role: 'Closed Hi-Hat', data: matchedKit.slots.closedHat },
-          { pad: 'Pad 4 (A#1 / Note 46)', role: 'Open Hi-Hat / Cymbal', data: matchedKit.slots.openHat },
-          { pad: 'Pad 5 (C#1 / Note 37)', role: 'Sub Bass / 808', data: matchedKit.slots.bass },
-          { pad: 'Pad 6 (G#1 / Note 44)', role: 'Percussion / Foley', data: matchedKit.slots.perc },
-        ];
+    let pool: SampleVaultItem[] = studioBundle?.matchedVaultSamples || [];
+    if (pool.length === 0 && typeof window !== 'undefined') {
+      const rawVault = localStorage.getItem('bg_sample_vault_items');
+      if (rawVault) {
+        const parsed = JSON.parse(rawVault);
+        if (Array.isArray(parsed)) pool = parsed;
+      }
+    }
+    if (pool.length > 0) {
+      const matchedKit = matchBeatKitFromVault(recipe.title, pool, undefined, bpm);
+      const padSlots = [
+        { pad: 'Pad 1 (C1 / Note 36)', role: 'Kick Drum', data: matchedKit.slots.kick },
+        { pad: 'Pad 2 (D1 / Note 38)', role: 'Snare / Main Clap', data: matchedKit.slots.snareClap },
+        { pad: 'Pad 3 (F#1 / Note 42)', role: 'Closed Hi-Hat', data: matchedKit.slots.closedHat },
+        { pad: 'Pad 4 (A#1 / Note 46)', role: 'Open Hi-Hat / Cymbal', data: matchedKit.slots.openHat },
+        { pad: 'Pad 5 (C#1 / Note 37)', role: 'Sub Bass / 808', data: matchedKit.slots.bass },
+        { pad: 'Pad 6 (G#1 / Note 44)', role: 'Percussion / Foley', data: matchedKit.slots.perc },
+      ];
 
-        let vDoc = `========================================================================\n`;
-        vDoc += ` BEATGANGSTA STUDIO - VAULT ONE-SHOT KIT MAPPINGS & SOUND DESIGN\n`;
-        vDoc += `========================================================================\n\n`;
-        vDoc += `Song / Recipe: ${recipe.title}\n`;
-        vDoc += `Style Reference: ${matchedKit.style.name} (${matchedKit.style.genre})\n`;
-        vDoc += `Tempo: ${bpm} BPM | Key Center: ${matchedKit.inferredKey}\n\n`;
+      let vDoc = `========================================================================\n`;
+      vDoc += ` BEATGANGSTA STUDIO - VAULT ONE-SHOT KIT MAPPINGS & SOUND DESIGN\n`;
+      vDoc += `========================================================================\n\n`;
+      vDoc += `Song / Recipe: ${recipe.title}\n`;
+      vDoc += `Style Reference: ${matchedKit.style.name} (${matchedKit.style.genre})\n`;
+      vDoc += `Tempo: ${bpm} BPM | Key Center: ${matchedKit.inferredKey}\n\n`;
 
-        padSlots.forEach(({ pad, role, data }) => {
-          vDoc += `\n[${pad}] -> ${role.toUpperCase()}\n`;
-          if (data?.sample) {
-            const s = data.sample;
-            vDoc += `  Sample Name: ${s.name}\n`;
-            vDoc += `  Category: ${s.category.toUpperCase()} (${s.exactType || 'One-Shot'})\n`;
-            vDoc += `  Punch / Fundamental: ${s.punchFrequencyHz || s.fundamentalHz || 'N/A'} Hz\n`;
-            vDoc += `  Match Synergy: ${data.matchScore}% Match\n`;
-            if (data.recommendedTuningSemitones) {
-              vDoc += `  Pitch Offset: ${data.recommendedTuningSemitones > 0 ? '+' : ''}${data.recommendedTuningSemitones} semitones\n`;
-            }
-            vDoc += `  Synergy Reason: ${data.reason}\n`;
-            if (data.uadChain && data.uadChain.length > 0) {
-              vDoc += `  UAD Digital Settings:\n`;
-              data.uadChain.forEach(tip => {
-                vDoc += `    * ${tip}\n`;
-              });
-            }
+      padSlots.forEach(({ pad, role, data }) => {
+        vDoc += `\n[${pad}] -> ${role.toUpperCase()}\n`;
+        if (data?.sample) {
+          const s = data.sample;
+          vDoc += `  Sample Name: ${s.name}\n`;
+          vDoc += `  Category: ${s.category.toUpperCase()} (${s.exactType || 'One-Shot'})\n`;
+          vDoc += `  Punch / Fundamental: ${s.punchFrequencyHz || s.fundamentalHz || 'N/A'} Hz\n`;
+          vDoc += `  Match Synergy: ${data.matchScore}% Match\n`;
+          if (data.recommendedTuningSemitones) {
+            vDoc += `  Pitch Offset: ${data.recommendedTuningSemitones > 0 ? '+' : ''}${data.recommendedTuningSemitones} semitones\n`;
           }
-        });
+          vDoc += `  Synergy Reason: ${data.reason}\n`;
+          if (data.uadChain && data.uadChain.length > 0) {
+            vDoc += `  Software Channel Strip Settings:\n`;
+            data.uadChain.forEach(tip => {
+              vDoc += `    * ${tip}\n`;
+            });
+          }
+        }
+      });
 
-        vDoc += `\n========================================================================\n`;
-        vDoc += ` MASTER DRUM BUS GLUE (UAD DIGITAL GUI CONTROLS)\n`;
-        vDoc += `========================================================================\n`;
-        vDoc += `Bus Compressor: ${matchedKit.uadDrumBusRecipe.busCompressor}\n`;
-        vDoc += `Bus Equalizer: ${matchedKit.uadDrumBusRecipe.busEq}\n`;
-        vDoc += `Tape Saturation: ${matchedKit.uadDrumBusRecipe.tapeSaturation}\n`;
-        vDoc += `Glue Tip: ${matchedKit.uadDrumBusRecipe.glueTip}\n`;
+      vDoc += `\n========================================================================\n`;
+      vDoc += ` MASTER DRUM BUS GLUE (SOFTWARE GUI CONTROLS)\n`;
+      vDoc += `========================================================================\n`;
+      vDoc += `Bus Compressor: ${matchedKit.uadDrumBusRecipe.busCompressor}\n`;
+      vDoc += `Bus Equalizer: ${matchedKit.uadDrumBusRecipe.busEq}\n`;
+      vDoc += `Tape Saturation: ${matchedKit.uadDrumBusRecipe.tapeSaturation}\n`;
+      vDoc += `Glue Tip: ${matchedKit.uadDrumBusRecipe.glueTip}\n`;
 
-        zip.file(`VAULT_ONE_SHOT_MAPPINGS.txt`, vDoc);
+      zip.file(`VAULT_ONE_SHOT_MAPPINGS.txt`, vDoc);
+
+      if (studioBundle) {
+        const vaultFolder = zip.folder('02_Matched_Vault_OneShots');
+        if (vaultFolder) {
+          vaultFolder.file('Vault_Kit_Selection.txt', vDoc);
+          for (let i = 0; i < padSlots.length; i++) {
+            const slot = padSlots[i];
+            const sample = slot.data?.sample;
+            if (!sample || !sample.fileUrl) continue;
+            const safeSampleName = sample.name.replace(/[^a-z0-9_-]/gi, '_');
+            const sampleFileName = `Pad${i + 1}_${slot.role.replace(/[^a-z0-9]/gi, '_')}_${safeSampleName}.wav`;
+            try {
+              if (sample.fileUrl.startsWith('data:audio')) {
+                const b64 = sample.fileUrl.split(',')[1];
+                if (b64) vaultFolder.file(sampleFileName, b64, { base64: true });
+              } else if (sample.fileUrl.startsWith('blob:') || sample.fileUrl.startsWith('http')) {
+                const res = await fetch(sample.fileUrl);
+                if (res.ok) {
+                  const blobData = await res.blob();
+                  vaultFolder.file(sampleFileName, blobData);
+                }
+              }
+            } catch {}
+          }
+        }
       }
     }
   } catch {}
+
+  // 5. Presets Bundle (.ffp, .vst3preset, .bgchain, Apply_Presets_Windows.ps1)
+  if (studioBundle) {
+    const presetsFolder = zip.folder('03_Presets');
+    if (presetsFolder) {
+      if (Array.isArray(studioBundle.presetFiles)) {
+        for (const pf of studioBundle.presetFiles) {
+          presetsFolder.file(pf.fileName, pf.bytes);
+        }
+      }
+      if (studioBundle.bgChainJson) {
+        presetsFolder.file(
+          `${safeTitle}_chain.bgchain`,
+          JSON.stringify(studioBundle.bgChainJson, null, 2)
+        );
+      }
+      if (studioBundle.powerShellScript) {
+        presetsFolder.file('Apply_Presets_Windows.ps1', studioBundle.powerShellScript);
+      }
+      if (studioBundle.shellScript) {
+        presetsFolder.file('apply_presets_mac_linux.sh', studioBundle.shellScript);
+      }
+    }
+  }
 
   return await zip.generateAsync(
     {

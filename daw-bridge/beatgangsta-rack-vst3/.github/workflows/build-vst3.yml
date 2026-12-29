@@ -1,0 +1,41 @@
+name: Build BeatGangsta Rack VST3 (Win / macOS / Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'daw-bridge/beatgangsta-rack-vst3/**'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux JUCE Dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev libx11-dev libxext-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libfreetype6-dev \
+            libfontconfig1-dev libgl1-mesa-dev libcurl4-openssl-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev ninja-build
+
+      - name: Configure CMake
+        run: cmake -B build -S daw-bridge/beatgangsta-rack-vst3 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3, AU & Scanner
+        run: cmake --build build --config Release --parallel
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: beatgangsta-rack-${{ matrix.os }}
+          path: |
+            build/BeatGangstaRack_artefacts/**/*
+            build/BeatGangstaScanner_artefacts/**/*

@@ -4531,12 +4531,18 @@ export const getMixCritique = async (
 ): Promise<any> => {
   const ai = getAI();
   const isSpecialUser = Boolean(
-    (userEmail && (userEmail.toLowerCase().includes('coldestconcept@gmail.com') || userEmail.toLowerCase().includes('recognizemiracles@gmail.com'))) ||
+    (userEmail && (
+      userEmail.toLowerCase().includes('coldestconcept@gmail.com') ||
+      userEmail.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      userEmail.toLowerCase().includes('ruhedramarkprod@gmail.com')
+    )) ||
     (typeof window !== 'undefined' && (
       localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('coldestconcept@gmail.com') ||
       localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('ruhedramarkprod@gmail.com') ||
       localStorage.getItem('userEmail')?.toLowerCase().includes('coldestconcept@gmail.com') ||
-      localStorage.getItem('userEmail')?.toLowerCase().includes('recognizemiracles@gmail.com')
+      localStorage.getItem('userEmail')?.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      localStorage.getItem('userEmail')?.toLowerCase().includes('ruhedramarkprod@gmail.com')
     ))
   );
   const isStudioOne = dawType?.toLowerCase().includes('studio one');
@@ -5893,7 +5899,11 @@ export const getAlbumMasteringGuide = async (
   const dawStr = dawType ? `\nThe user is using ${dawType} as their DAW. Include specific instructions or tips for ${dawType} where relevant.` : '';
   const starredStr = getStarredPluginsPrompt(starredPlugins);
 
-  const isSpecialUserAlbum = userEmail === 'coldestconcept@gmail.com' || userEmail === 'recognizemiracles@gmail.com';
+  const normalizedAlbumEmail = userEmail?.toLowerCase().trim() || '';
+  const isSpecialUserAlbum =
+    normalizedAlbumEmail === 'coldestconcept@gmail.com' ||
+    normalizedAlbumEmail === 'recognizemiracles@gmail.com' ||
+    normalizedAlbumEmail === 'ruhedramarkprod@gmail.com';
   let specialUserInstructions = '';
   if (isSpecialUserAlbum) {
     specialUserInstructions = `

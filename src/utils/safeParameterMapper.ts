@@ -684,12 +684,18 @@ export const applySafeParameterMappingToCritique = (
 
   const isJsfxMode = critique.isJsfxMode !== false;
   const isSpecialUser = Boolean(
-    (userEmail && (userEmail.toLowerCase().includes('coldestconcept@gmail.com') || userEmail.toLowerCase().includes('recognizemiracles@gmail.com'))) ||
+    (userEmail && (
+      userEmail.toLowerCase().includes('coldestconcept@gmail.com') ||
+      userEmail.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      userEmail.toLowerCase().includes('ruhedramarkprod@gmail.com')
+    )) ||
     (typeof window !== 'undefined' && (
       localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('coldestconcept@gmail.com') ||
       localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      localStorage.getItem('beatgangsta_sync_email')?.toLowerCase().includes('ruhedramarkprod@gmail.com') ||
       localStorage.getItem('userEmail')?.toLowerCase().includes('coldestconcept@gmail.com') ||
-      localStorage.getItem('userEmail')?.toLowerCase().includes('recognizemiracles@gmail.com')
+      localStorage.getItem('userEmail')?.toLowerCase().includes('recognizemiracles@gmail.com') ||
+      localStorage.getItem('userEmail')?.toLowerCase().includes('ruhedramarkprod@gmail.com')
     ))
   );
 

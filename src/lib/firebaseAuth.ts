@@ -26,10 +26,18 @@ const TOKEN_KEY = 'bg_google_drive_token';
 const TOKEN_EXP_KEY = 'bg_google_drive_token_exp';
 const USER_EMAIL_KEY = 'bg_google_user_email';
 
-export const AUTHORIZED_VAULT_EMAILS = [
+export const ADMIN_EMAILS = [
   'coldestconcept@gmail.com',
-  'recognizemiracles@gmail.com'
-];
+  'recognizemiracles@gmail.com',
+  'ruhedramarkprod@gmail.com'
+] as const;
+
+export const AUTHORIZED_VAULT_EMAILS = [...ADMIN_EMAILS];
+
+export const isAdminEmail = (email?: string | null): boolean => {
+  if (!email || typeof email !== 'string') return false;
+  return (ADMIN_EMAILS as readonly string[]).includes(email.toLowerCase().trim());
+};
 
 export const isAuthorizedForVault = (email?: string | null): boolean => {
   // Unlocked for multi-user rollout: all studio producers and accounts have Sample Vault access
