@@ -1314,6 +1314,10 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
       decayMs: s.decayMs,
       peakDb: s.peakDb,
       durationSeconds: s.durationSeconds,
+      driveFileId: s.driveFileId,
+      driveFolderId: s.driveFolderId,
+      source: s.source,
+      uploadedAt: s.uploadedAt,
       tags: Array.isArray(s.tags) ? s.tags.slice(0, 6) : undefined,
       isFavorite: Boolean(s.isFavorite),
     })),
@@ -1568,7 +1572,10 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
     }
 
     let addedCount = 0;
+    let driveUploadedCount = 0;
+    let driveFailedCount = 0;
     const currentSamples = [...samples];
+    let activeDriveToken = accessToken || (await getAccessToken());
 
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
@@ -1612,20 +1619,47 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
           userEmail: currentUser?.email || user?.email || undefined
         };
 
-        // Step 4: Sync to Google Drive if connected
-        if (accessToken) {
+        // Step 4: Sync to Google Drive (with token refresh retry on long >1hr batches)
+        if (!activeDriveToken) {
+          activeDriveToken = await getAccessToken();
+        }
+        if (activeDriveToken) {
           setAnalyzeStatus(`[${i + 1}/${fileList.length}] Uploading to Google Drive (${category})...`);
           try {
-            const driveUpload = await uploadSampleToDrive(file, category, newItem, accessToken);
+            const driveUpload = await uploadSampleToDrive(file, category, newItem, activeDriveToken);
             newItem.driveFileId = driveUpload.fileId;
             newItem.driveFolderId = driveUpload.folderId;
+            newItem.source = 'google_drive';
+            driveUploadedCount++;
           } catch (driveErr) {
-            console.warn('Drive upload error:', driveErr);
+            try {
+              const refreshed = await getAccessToken();
+              if (refreshed) {
+                activeDriveToken = refreshed;
+                const retryUpload = await uploadSampleToDrive(file, category, newItem, activeDriveToken);
+                newItem.driveFileId = retryUpload.fileId;
+                newItem.driveFolderId = retryUpload.folderId;
+                newItem.source = 'google_drive';
+                driveUploadedCount++;
+              } else {
+                driveFailedCount++;
+                console.warn('Drive upload error (no refreshed token):', driveErr);
+              }
+            } catch (retryErr) {
+              driveFailedCount++;
+              console.warn('Drive upload failed after retry:', retryErr);
+            }
           }
+        } else {
+          driveFailedCount++;
         }
 
         currentSamples.unshift(newItem);
         addedCount++;
+
+        if (activeDriveToken && driveUploadedCount > 0 && driveUploadedCount % 25 === 0) {
+          syncVaultIndexToDrive(currentSamples, activeDriveToken).catch(() => {});
+        }
       } catch (fileErr: any) {
         setErrorMessage(fileErr.message || `Error processing ${file.name}`);
       }
@@ -1636,9 +1670,14 @@ export const SampleVaultModal: React.FC<SampleVaultModalProps> = ({
     setAnalyzeStatus('');
 
     if (addedCount > 0) {
-      setSuccessNotice(`Successfully analyzed and added ${addedCount} one-shot(s) to your Vault.`);
-      if (accessToken) {
-        syncVaultIndexToDrive(currentSamples, accessToken).catch(e => console.warn('Sync index failed:', e));
+      if (driveFailedCount > 0) {
+        setSuccessNotice(`Added ${addedCount} one-shot(s) locally (${driveUploadedCount} uploaded to Google Drive).`);
+        setErrorMessage(`${driveFailedCount} sample(s) could not upload to Google Drive yet—authorize Drive and click Sync to upload remaining WAVs.`);
+      } else {
+        setSuccessNotice(`Successfully analyzed and uploaded all ${driveUploadedCount} one-shot(s) to your Google Drive Drum Vault!`);
+      }
+      if (activeDriveToken) {
+        syncVaultIndexToDrive(currentSamples, activeDriveToken).catch(e => console.warn('Sync index failed:', e));
       }
     }
 

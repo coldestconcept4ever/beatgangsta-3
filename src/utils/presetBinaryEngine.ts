@@ -338,10 +338,11 @@ export function getPluginPresetCapability(
       s.pluginName.toLowerCase().includes(n) ||
       n.includes(s.pluginName.toLowerCase())
   );
-  if (learned && learned.paramCount > 0) {
+  if (learned && (learned.paramCount > 0 || learned.templateB64)) {
+    const verLabel = learned.pluginVersion ? ` v${learned.pluginVersion}` : '';
     return {
       tier: 'preset_included',
-      label: `Preset Included ✓ (${learned.presetExt})`,
+      label: `Preset Included ✓ (${learned.presetExt}${verLabel})`,
       ext: learned.presetExt,
     };
   }
@@ -379,11 +380,22 @@ export function uint8ToBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
+export function base64ToUint8(b64: string): Uint8Array {
+  const clean = b64.includes(',') ? b64.split(',')[1] : b64;
+  if (typeof atob === 'function') {
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  return new Uint8Array(Buffer.from(clean, 'base64'));
+}
+
 export function generatePresetPowerShellScript(
   targetDir: string,
   files: { relativeName: string; base64: string }[]
 ): string {
-  const safeDir = (targetDir || 'C:\\Users\\balee\\Documents\\FabFilter\\Presets\\Pro-Q 3\\BeatGangsta_Session').replace(/"/g, '');
+  const safeDir = (targetDir || 'C:\\Users\\Public\\Documents\\BeatGangsta_Presets\\Session_Export').replace(/"/g, '');
   const lines = [
     `$outDir = "${safeDir}"`,
     `if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }`,
@@ -431,6 +443,7 @@ export function buildBgChainSlots(
   learnedSchemas: PluginPresetSchemaRecord[] = []
 ): Array<{
   pluginName: string;
+  vst3Cid?: string;
   bypassed: boolean;
   purpose: string;
   parameters: Record<string, number>;
@@ -462,11 +475,179 @@ export function buildBgChainSlots(
     }
     return {
       pluginName: pl.name,
+      vst3Cid: schema?.vst3Cid,
       bypassed: false,
       purpose: pl.purpose || 'Studio Chain Slot',
       parameters: paramMap,
     };
   });
+}
+
+function parseFreqHz(text: string): number | null {
+  const m = text.match(/(\d+(?:\.\d+)?)\s*(k\s*hz|khz|hz)/i);
+  if (!m) return null;
+  const num = parseFloat(m[1]);
+  if (!Number.isFinite(num)) return null;
+  return m[2].toLowerCase().startsWith('k') ? num * 1000 : num;
+}
+
+function parseDbVal(text: string): number | null {
+  const m = text.match(/([+-]?\d+(?:\.\d+)?)\s*db/i);
+  if (!m) return null;
+  const num = parseFloat(m[1]);
+  return Number.isFinite(num) ? num : null;
+}
+
+export function extractProQ3BandsFromDeepDive(
+  deepDive: Array<{ parameter: string; value: string; explanation?: string }> = []
+): ProQ3BandSpec[] {
+  const bands: ProQ3BandSpec[] = [];
+  for (const item of deepDive) {
+    const combined = `${item.parameter || ''} ${item.value || ''} ${item.explanation || ''}`;
+    const lower = combined.toLowerCase();
+    const hz = parseFreqHz(combined);
+    const db = parseDbVal(combined);
+    if (hz === null && db === null) continue;
+
+    let shape: ProQ3BandSpec['shape'] = 'Bell';
+    if (lower.includes('low cut') || lower.includes('high pass') || lower.includes('hpf')) shape = 'LowCut';
+    else if (lower.includes('high cut') || lower.includes('low pass') || lower.includes('lpf')) shape = 'HighCut';
+    else if (lower.includes('low shelf')) shape = 'LowShelf';
+    else if (lower.includes('high shelf') || lower.includes('air')) shape = 'HighShelf';
+    else if (lower.includes('notch')) shape = 'Notch';
+
+    let placement: ProQ3BandSpec['placement'] = 'Stereo';
+    if (/\bside\b/i.test(combined)) placement = 'Side';
+    else if (/\bmid\b/i.test(combined)) placement = 'Mid';
+
+    const qMatch = combined.match(/\bq\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
+    const q = qMatch ? parseFloat(qMatch[1]) : 1.2;
+
+    bands.push({
+      enabled: true,
+      hz: hz ?? 1000,
+      gainDb: shape === 'LowCut' || shape === 'HighCut' ? 0 : (db ?? 0),
+      q,
+      shape,
+      slope: '24dB',
+      placement,
+    });
+  }
+  return bands;
+}
+
+export function extractSsl9000JOverridesFromDeepDive(
+  deepDive: Array<{ parameter: string; value: string }> = []
+): Partial<Record<(typeof SSL_9000J_PARAM_KEYS)[number], number>> {
+  const out: Partial<Record<(typeof SSL_9000J_PARAM_KEYS)[number], number>> = {
+    Nois: 0.0,
+    THDs: 0.0,
+    EQIn: 1.0,
+    DynI: 1.0,
+  };
+  for (const item of deepDive) {
+    const p = String(item.parameter || '').toLowerCase();
+    const v = String(item.value || '');
+    const numMatch = v.match(/-?\d+(?:\.\d+)?/);
+    const num = numMatch ? parseFloat(numMatch[0]) : NaN;
+    if (p.includes('input') || p.includes('trim')) {
+      if (Number.isFinite(num)) out.InGn = Math.max(0.05, Math.min(0.95, 0.5 + num / 40));
+    } else if (p.includes('hpf') || p.includes('high pass') || p.includes('low cut')) {
+      out.HPOn = 1.0;
+      const hz = parseFreqHz(v) ?? num;
+      if (Number.isFinite(hz)) out.FlHP = Math.max(0, Math.min(1, (hz - 20) / 330));
+    } else if (p.includes('lpf') || p.includes('low pass') || p.includes('high cut')) {
+      out.LPOn = 1.0;
+    } else if (p.includes('ratio')) {
+      if (Number.isFinite(num)) out.Rtio = Math.max(0.1, Math.min(1, num / 10));
+    } else if (p.includes('thresh')) {
+      if (Number.isFinite(num)) out.CThr = Math.max(0, Math.min(1, (num + 30) / 40));
+    } else if (p.includes('mix')) {
+      if (Number.isFinite(num)) out.CMix = Math.max(0, Math.min(1, num > 1 ? num / 100 : num));
+    } else if (p.includes('hf') && p.includes('gain') && Number.isFinite(num)) {
+      out.HFGn = Math.max(0, Math.min(1, 0.5 + num / 30));
+    } else if (p.includes('lf') && p.includes('gain') && Number.isFinite(num)) {
+      out.LFGn = Math.max(0, Math.min(1, 0.5 + num / 30));
+    } else if (p.includes('output') && Number.isFinite(num)) {
+      out.OutG = Math.max(0, Math.min(1, 0.75 + num / 40));
+    }
+  }
+  return out;
+}
+
+/**
+ * Generates ready-to-load native binary preset files (.ffp, .vst3preset) from any recipe + user's learned PC VST schemas/templates.
+ */
+export function buildRecipePresetFiles(
+  plugins: Array<{
+    trackName?: string;
+    name: string;
+    purpose?: string;
+    deepDive?: Array<{ parameter: string; value: string; explanation?: string }>;
+  }>,
+  learnedSchemas: PluginPresetSchemaRecord[] = []
+): Array<{ fileName: string; pluginName: string; bytes: Uint8Array }> {
+  const out: Array<{ fileName: string; pluginName: string; bytes: Uint8Array }> = [];
+  const usedNames = new Set<string>();
+
+  const uniqueName = (raw: string, ext: string) => {
+    const base = raw.replace(/[^a-z0-9._-]+/gi, '_').replace(/^_+|_+$/g, '') || 'BG_Preset';
+    let candidate = `${base}${ext}`;
+    let n = 2;
+    while (usedNames.has(candidate.toLowerCase())) {
+      candidate = `${base}_${n++}${ext}`;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
+  };
+
+  for (const pl of plugins || []) {
+    const lower = (pl.name || '').toLowerCase();
+    const prefix = pl.trackName ? `BG_${pl.trackName}_` : 'BG_';
+
+    if (lower.includes('pro-q 3') || lower.includes('pro q 3') || lower.includes('pro-q 4')) {
+      const bands = extractProQ3BandsFromDeepDive(pl.deepDive);
+      if (bands.length > 0) {
+        out.push({
+          fileName: uniqueName(`${prefix}ProQ`, '.ffp'),
+          pluginName: pl.name,
+          bytes: encodeProQ3Ffp(bands, lower.includes('master') ? 'LinearPhase' : 'NaturalPhase'),
+        });
+        continue;
+      }
+    }
+
+    if (lower.includes('ssl 9000 j') || lower.includes('bx_console ssl 9000')) {
+      const overrides = extractSsl9000JOverridesFromDeepDive(pl.deepDive);
+      out.push({
+        fileName: uniqueName(`${prefix}SSL9000J`, '.vst3preset'),
+        pluginName: pl.name,
+        bytes: encodeSsl9000JVst3Preset(overrides),
+      });
+      continue;
+    }
+
+    const schema = learnedSchemas.find(
+      (s) =>
+        s.pluginName.toLowerCase() === lower ||
+        s.pluginName.toLowerCase().includes(lower) ||
+        lower.includes(s.pluginName.toLowerCase())
+    );
+    if (schema?.templateB64) {
+      try {
+        const bytes = base64ToUint8(schema.templateB64);
+        if (bytes.length > 16) {
+          out.push({
+            fileName: uniqueName(`${prefix}${schema.pluginName}`, schema.presetExt || '.vst3preset'),
+            pluginName: schema.pluginName,
+            bytes,
+          });
+        }
+      } catch {}
+    }
+  }
+
+  return out;
 }
 
 export function parseGearPresetMapJson(
@@ -489,25 +670,34 @@ export function parseGearPresetMapJson(
         typeof p === 'string'
           ? { id: `p_${idx}`, name: p, defaultValue: 0.5 }
           : {
-              id: String(p.index ?? p.id ?? idx),
+              id: String(p.id ?? p.index ?? idx),
+              index: Number(p.index ?? idx),
               name: String(p.name || `Param ${idx}`),
-              defaultValue: Number.isFinite(Number(p.default ?? p.defaultValue))
-                ? Number(p.default ?? p.defaultValue)
+              defaultValue: Number.isFinite(Number(p.default ?? p.defaultValue ?? p.value))
+                ? Number(p.default ?? p.defaultValue ?? p.value)
                 : 0.5,
+              label: typeof p.label === 'string' ? p.label : undefined,
+              steps: Number.isFinite(Number(p.steps)) ? Number(p.steps) : undefined,
             }
       );
-      const formatStr = String(item.format || '').toLowerCase();
+      const formatStr = String(item.presetExt || item.format || '').toLowerCase();
       const presetExt: PluginPresetSchemaRecord['presetExt'] =
-        formatStr === 'ffp' ? '.ffp' : formatStr === 'vstpreset' ? '.vstpreset' : '.vst3preset';
+        formatStr === 'ffp' || formatStr === '.ffp'
+          ? '.ffp'
+          : formatStr === 'vstpreset' || formatStr === '.vstpreset'
+          ? '.vstpreset'
+          : '.vst3preset';
       return {
-        id: `scanner::${String(item.uid || item.vst3ClassId || name).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`,
+        id: `scanner::${String(item.vst3Cid || item.uid || item.vst3ClassId || name).toLowerCase().replace(/[^a-z0-9_]+/g, '_')}`,
         ownerEmail,
         pluginName: name,
         vendor: item.manufacturer || item.vendor || 'VST3',
-        vst3Cid: item.uid ? String(item.uid) : item.vst3ClassId ? String(item.vst3ClassId) : undefined,
+        vst3Cid: item.vst3Cid ? String(item.vst3Cid) : item.uid ? String(item.uid) : item.vst3ClassId ? String(item.vst3ClassId) : undefined,
+        pluginVersion: item.version ? String(item.version) : item.pluginVersion ? String(item.pluginVersion) : undefined,
         presetExt,
         paramCount: Number(item.parameterCount || parameters.length || 0),
         parameters,
+        templateB64: typeof item.templateB64 === 'string' ? item.templateB64 : undefined,
         updatedAt: Date.now(),
       };
     });

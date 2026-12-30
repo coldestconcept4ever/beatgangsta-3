@@ -5,15 +5,6 @@
 
 namespace
 {
-const juce::Colour kBgDark      { 0xff051711 };
-const juce::Colour kPanelDark   { 0xff0b241b };
-const juce::Colour kCardDark    { 0xff0f2e23 };
-const juce::Colour kBorderDark  { 0xff1e4d3c };
-const juce::Colour kEmerald     { 0xff10b981 };
-const juce::Colour kGold        { 0xffeab308 };
-const juce::Colour kCrimson     { 0xffef4444 };
-const juce::Colour kTextMuted   { 0xff94a3b8 };
-
 struct VaultCategoryDef
 {
     const char* key;
@@ -22,18 +13,18 @@ struct VaultCategoryDef
 };
 
 static const VaultCategoryDef kVaultCategories[] = {
-    { "all",         "All One-Shots", 0xff10b981 },
+    { "all",         "All One-Shots", 0xff0ea5e9 },
     { "kicks",       "Kicks",         0xffef4444 },
     { "808s",        "808s & Sub",    0xfff97316 },
     { "snares",      "Snares",        0xffeab308 },
     { "claps",       "Claps & Snaps", 0xffec4899 },
-    { "closed_hats", "Closed Hats",   0xff38bdf8 },
-    { "open_hats",   "Open Hats",     0xff0ea5e9 },
-    { "cymbals",     "Cymbals",       0xffa855f7 },
-    { "percs",       "Percs",         0xff14b8a6 },
-    { "toms",        "Toms",          0xff8b5cf6 },
-    { "vox",         "Vox Chops",     0xfff43f5e },
-    { "fx",          "FX & Impacts",  0xff64748b }
+    { "closed_hats", "Closed Hats",   0xff10b981 },
+    { "open_hats",   "Open Hats",     0xff34d399 },
+    { "cymbals",     "Cymbals",       0xff06b6d4 },
+    { "percs",       "Percs",         0xff8b5cf6 },
+    { "toms",        "Toms",          0xfff97316 },
+    { "vox",         "Vox Chops",     0xffa855f7 },
+    { "fx",          "FX & Impacts",  0xff6366f1 }
 };
 
 juce::var performHttpJson (const juce::String& method,
@@ -86,10 +77,12 @@ juce::var performHttpJson (const juce::String& method,
 bool performHttpDownload (const juce::String& fullUrl,
                           const juce::String& bearerToken,
                           juce::MemoryBlock& dest,
+                          juce::String& outAudioExt,
                           int& outStatus,
                           juce::String& outError)
 {
     outStatus = 0;
+    outAudioExt = "wav";
     juce::String headers;
     if (bearerToken.isNotEmpty())
         headers << "Authorization: Bearer " << bearerToken << "\r\n";
@@ -106,15 +99,50 @@ bool performHttpDownload (const juce::String& fullUrl,
         outError = "Stream failed (HTTP " + juce::String (outStatus) + ")";
         return false;
     }
+
+    if (auto* webStream = dynamic_cast<juce::WebInputStream*> (stream.get()))
+    {
+        const auto respHeaders = webStream->getResponseHeaders();
+        auto hdrExt = respHeaders.getValue ("X-BG-Audio-Ext", "").trim().toLowerCase();
+        if (hdrExt.isEmpty())
+            hdrExt = respHeaders.getValue ("x-bg-audio-ext", "").trim().toLowerCase();
+        if (hdrExt.isNotEmpty())
+            outAudioExt = hdrExt.trimCharactersAtStart (".");
+        else
+        {
+            const auto ct = respHeaders.getValue ("Content-Type", "").toLowerCase();
+            if (ct.contains ("mpeg") || ct.contains ("mp3")) outAudioExt = "mp3";
+            else if (ct.contains ("flac")) outAudioExt = "flac";
+            else if (ct.contains ("aiff")) outAudioExt = "aiff";
+            else if (ct.contains ("ogg"))  outAudioExt = "ogg";
+            else if (ct.contains ("mp4") || ct.contains ("m4a")) outAudioExt = "m4a";
+        }
+    }
+
     stream->readIntoMemoryBlock (dest);
     return dest.getSize() > 0;
+}
+
+juce::File findExistingCachedSampleFile (const juce::String& fileId)
+{
+    const auto dir = BeatGangstaRackAudioProcessor::getSampleCacheDir();
+    const char* exts[] = { ".wav", ".mp3", ".flac", ".aiff", ".ogg", ".m4a" };
+    for (const auto* ext : exts)
+    {
+        auto candidate = dir.getChildFile (fileId + ext);
+        if (candidate.existsAsFile() && candidate.getSize() > 64)
+            return candidate;
+    }
+    return {};
 }
 
 class FolderRowComp : public juce::Component
 {
 public:
-    FolderRowComp (std::function<void (int, bool)> onToggle, std::function<void (int)> onRemove)
-        : toggleCb (std::move (onToggle)), removeCb (std::move (onRemove))
+    FolderRowComp (std::function<const beatgangsta::VstThemePalette&()> palFn,
+                   std::function<void (int, bool)> onToggle,
+                   std::function<void (int)> onRemove)
+        : getPalette (std::move (palFn)), toggleCb (std::move (onToggle)), removeCb (std::move (onRemove))
     {
         addAndMakeVisible (enabledBtn);
         addAndMakeVisible (pathLabel);
@@ -128,12 +156,9 @@ public:
                 toggleCb (rowIdx, enabledBtn.getToggleState());
         };
 
-        pathLabel.setColour (juce::Label::textColourId, juce::Colours::white);
         pathLabel.setFont (juce::FontOptions (11.5f));
         pathLabel.setMinimumHorizontalScale (0.7f);
 
-        removeBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3b1116));
-        removeBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfffca5a5));
         removeBtn.onClick = [this]()
         {
             if (rowIdx >= 0 && removeCb)
@@ -144,28 +169,38 @@ public:
     void updateRow (int row, const beatgangsta::ScanFolderItem& item)
     {
         rowIdx = row;
+        const auto& pal = getPalette();
         enabledBtn.setToggleState (item.enabled, juce::dontSendNotification);
+        pathLabel.setColour (juce::Label::textColourId, pal.heading);
         pathLabel.setText (item.path + (item.isDefault ? "  (OS Default)" : "  (Custom)"), juce::dontSendNotification);
         pathLabel.setAlpha (item.enabled ? 1.0f : 0.45f);
+        removeBtn.setColour (juce::TextButton::buttonColourId, pal.badgeErrorBg);
+        removeBtn.setColour (juce::TextButton::textColourOffId, pal.badgeErrorFg);
+        repaint();
     }
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (kCardDark);
-        g.fillRoundedRectangle (getLocalBounds().reduced (2, 1).toFloat(), 4.0f);
+        const auto& pal = getPalette();
+        auto b = getLocalBounds().reduced (2, 1).toFloat();
+        g.setColour (pal.innerCard);
+        g.fillRoundedRectangle (b, 6.0f);
+        g.setColour (pal.border.withAlpha (0.65f));
+        g.drawRoundedRectangle (b, 6.0f, 1.0f);
     }
 
     void resized() override
     {
         auto b = getLocalBounds().reduced (6, 2);
         enabledBtn.setBounds (b.removeFromLeft (24));
-        removeBtn.setBounds (b.removeFromRight (58));
+        removeBtn.setBounds (b.removeFromRight (64));
         b.removeFromRight (4);
         pathLabel.setBounds (b);
     }
 
 private:
     int rowIdx = -1;
+    std::function<const beatgangsta::VstThemePalette&()> getPalette;
     juce::ToggleButton enabledBtn;
     juce::Label pathLabel;
     juce::TextButton removeBtn { "Remove" };
@@ -176,9 +211,18 @@ private:
 class GearRowComp : public juce::Component
 {
 public:
-    explicit GearRowComp (std::function<void (int)> onSyncSingle)
-        : syncCb (std::move (onSyncSingle))
+    GearRowComp (std::function<const beatgangsta::VstThemePalette&()> palFn,
+                 std::function<void (int)> onSyncSingle,
+                 std::function<void (int)> onOpenPreset)
+        : getPalette (std::move (palFn)), syncCb (std::move (onSyncSingle)), presetCb (std::move (onOpenPreset))
     {
+        addAndMakeVisible (presetBtn);
+        presetBtn.onClick = [this]()
+        {
+            if (rowIdx >= 0 && presetCb)
+                presetCb (rowIdx);
+        };
+
         addAndMakeVisible (syncBtn);
         syncBtn.onClick = [this]()
         {
@@ -191,62 +235,152 @@ public:
     {
         rowIdx = row;
         plugin = item;
+        const auto& pal = getPalette();
+
+        presetBtn.setColour (juce::TextButton::buttonColourId, pal.secondaryBtnBg);
+        presetBtn.setColour (juce::TextButton::textColourOffId, pal.secondaryBtnFg);
+
         syncBtn.setVisible (!item.inGearRack);
         syncBtn.setEnabled (!item.isSyncing);
         syncBtn.setButtonText (item.isSyncing ? "Syncing..." : "Sync");
+        syncBtn.setPalette (pal.primaryBtnBg, pal.primaryBtnFg);
         repaint();
     }
 
     void paint (juce::Graphics& g) override
     {
+        const auto& pal = getPalette();
         auto area = getLocalBounds().reduced (2, 2).toFloat();
-        g.setColour (plugin.inGearRack ? kPanelDark : juce::Colour (0xff192313));
-        g.fillRoundedRectangle (area, 6.0f);
-        g.setColour (plugin.inGearRack ? kBorderDark : kGold.withAlpha (0.55f));
-        g.drawRoundedRectangle (area, 6.0f, 1.0f);
+        g.setColour (plugin.inGearRack ? pal.shellCard : pal.elevatedCard);
+        g.fillRoundedRectangle (area, 8.0f);
+        g.setColour (plugin.inGearRack ? pal.border.withAlpha (0.7f) : pal.accent.withAlpha (0.65f));
+        g.drawRoundedRectangle (area, 8.0f, 1.0f);
 
         auto textArea = getLocalBounds().reduced (10, 4);
-        const int rightReserve = plugin.inGearRack ? 132 : 210;
+        const int rightReserve = plugin.inGearRack ? 216 : 294;
         auto mainArea = textArea.withTrimmedRight (rightReserve);
 
-        g.setColour (juce::Colours::white);
+        g.setColour (pal.heading);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
         g.drawFittedText (plugin.name, mainArea.removeFromTop (18), juce::Justification::centredLeft, 1);
 
-        g.setColour (kTextMuted);
+        g.setColour (pal.muted);
         g.setFont (juce::FontOptions (11.0f));
         juce::String sub = plugin.manufacturer + "  |  " + plugin.format + "  |  " + juce::String (plugin.parameterCount) + " params";
+        if (plugin.schemaLearned)
+            sub << "  |  " << plugin.presetExt << " Ready";
         g.drawFittedText (sub, mainArea, juce::Justification::centredLeft, 1);
 
-        // Status Badge
-        auto badgeArea = juce::Rectangle<float> ((float) (getWidth() - (plugin.inGearRack ? 124 : 204)),
-                                                 ((float) getHeight() - 22.0f) * 0.5f,
-                                                 114.0f, 22.0f);
-        g.setColour (plugin.inGearRack ? kEmerald.withAlpha (0.18f) : kCrimson.withAlpha (0.20f));
-        g.fillRoundedRectangle (badgeArea, 5.0f);
-        g.setColour (plugin.inGearRack ? kEmerald : juce::Colour (0xfffbbf24));
-        g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+        // Status Pill Badge
+        const int badgeX = getWidth() - (plugin.inGearRack ? 206 : 284);
+        auto badgeArea = juce::Rectangle<float> ((float) badgeX, ((float) getHeight() - 22.0f) * 0.5f, 112.0f, 22.0f);
+        g.setColour (plugin.inGearRack ? pal.badgeSuccessBg : pal.badgeWarnBg);
+        g.fillRoundedRectangle (badgeArea, 6.0f);
+        g.setColour (plugin.inGearRack ? pal.badgeSuccessFg : pal.badgeWarnFg);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
         g.drawFittedText (plugin.inGearRack ? "IN GEAR RACK" : "NOT UPLOADED",
                           badgeArea.toNearestInt(), juce::Justification::centred, 1);
     }
 
     void resized() override
     {
-        syncBtn.setBounds (getWidth() - 82, (getHeight() - 24) / 2, 74, 24);
+        if (plugin.inGearRack)
+        {
+            presetBtn.setBounds (getWidth() - 86, (getHeight() - 26) / 2, 76, 26);
+        }
+        else
+        {
+            syncBtn.setBounds (getWidth() - 82, (getHeight() - 26) / 2, 72, 26);
+            presetBtn.setBounds (getWidth() - 164, (getHeight() - 26) / 2, 76, 26);
+        }
     }
 
 private:
     int rowIdx = -1;
     beatgangsta::DiscoveredVstItem plugin;
-    BgIconButton syncBtn { "Sync", BgIconButton::IconKind::UpArrow, kGold, juce::Colour (0xff051a12) };
+    std::function<const beatgangsta::VstThemePalette&()> getPalette;
+    juce::TextButton presetBtn { "Preset" };
+    BgIconButton syncBtn { "Sync", BgIconButton::IconKind::UpArrow, juce::Colour (0xff0ea5e9), juce::Colours::white };
     std::function<void (int)> syncCb;
+    std::function<void (int)> presetCb;
+};
+
+class HostedParamRowComp : public juce::Component
+{
+public:
+    HostedParamRowComp (std::function<const beatgangsta::VstThemePalette&()> palFn,
+                        std::function<void (int, float)> onChange)
+        : getPalette (std::move (palFn)), changeCb (std::move (onChange))
+    {
+        addAndMakeVisible (nameLabel);
+        addAndMakeVisible (slider);
+        addAndMakeVisible (valLabel);
+
+        nameLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        valLabel.setFont (juce::FontOptions (11.0f));
+        valLabel.setJustificationType (juce::Justification::centredRight);
+
+        slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setRange (0.0, 1.0, 0.001);
+        slider.onValueChange = [this]()
+        {
+            if (!updating && paramIndex >= 0 && changeCb)
+                changeCb (paramIndex, (float) slider.getValue());
+        };
+    }
+
+    void updateRow (const beatgangsta::HostedParamSnapshot& snap)
+    {
+        updating = true;
+        paramIndex = snap.index;
+        const auto& pal = getPalette();
+
+        nameLabel.setColour (juce::Label::textColourId, pal.heading);
+        nameLabel.setText (juce::String (snap.index + 1) + ". " + snap.name, juce::dontSendNotification);
+        slider.setValue (snap.value, juce::dontSendNotification);
+
+        valLabel.setColour (juce::Label::textColourId, pal.subtext);
+        valLabel.setText (snap.label.isNotEmpty() ? snap.label : juce::String (snap.value, 2),
+                          juce::dontSendNotification);
+        updating = false;
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto& pal = getPalette();
+        auto b = getLocalBounds().reduced (2, 2).toFloat();
+        g.setColour (pal.shellCard);
+        g.fillRoundedRectangle (b, 6.0f);
+        g.setColour (pal.border.withAlpha (0.55f));
+        g.drawRoundedRectangle (b, 6.0f, 1.0f);
+    }
+
+    void resized() override
+    {
+        auto b = getLocalBounds().reduced (10, 4);
+        nameLabel.setBounds (b.removeFromLeft (200));
+        valLabel.setBounds (b.removeFromRight (84));
+        slider.setBounds (b.reduced (6, 2));
+    }
+
+private:
+    bool updating = false;
+    int paramIndex = -1;
+    std::function<const beatgangsta::VstThemePalette&()> getPalette;
+    std::function<void (int, float)> changeCb;
+    juce::Label nameLabel;
+    juce::Slider slider;
+    juce::Label valLabel;
 };
 
 class SampleRowComp : public juce::Component
 {
 public:
-    explicit SampleRowComp (std::function<void (int)> onPlayClick)
-        : playCb (std::move (onPlayClick))
+    SampleRowComp (std::function<const beatgangsta::VstThemePalette&()> palFn,
+                   std::function<void (int)> onPlayClick)
+        : getPalette (std::move (palFn)), playCb (std::move (onPlayClick))
     {
         addAndMakeVisible (playBtn);
         playBtn.onClick = [this]()
@@ -261,46 +395,59 @@ public:
         rowIdx = row;
         sample = item;
         isPlaying = playingNow;
+        const auto& pal = getPalette();
         playBtn.setIconKind (playingNow ? BgIconButton::IconKind::Stop : BgIconButton::IconKind::Play);
-        playBtn.setPalette (playingNow ? kCrimson : kEmerald, juce::Colours::white);
+        playBtn.setPalette (playingNow ? pal.badgeErrorFg : pal.primaryBtnBg,
+                            playingNow ? pal.badgeErrorBg : pal.primaryBtnFg);
         playBtn.setButtonText (playingNow ? "Stop" : "Play");
         repaint();
     }
 
     void paint (juce::Graphics& g) override
     {
+        const auto& pal = getPalette();
         auto area = getLocalBounds().reduced (2, 2).toFloat();
-        g.setColour (isPlaying ? juce::Colour (0xff123c2c) : kPanelDark);
-        g.fillRoundedRectangle (area, 6.0f);
-        g.setColour (isPlaying ? kEmerald : kBorderDark);
-        g.drawRoundedRectangle (area, 6.0f, isPlaying ? 1.5f : 1.0f);
+        g.setColour (isPlaying ? pal.accent.withAlpha (0.14f) : pal.shellCard);
+        g.fillRoundedRectangle (area, 8.0f);
+        g.setColour (isPlaying ? pal.accent : pal.border.withAlpha (0.75f));
+        g.drawRoundedRectangle (area, 8.0f, isPlaying ? 1.5f : 1.0f);
 
         auto textArea = getLocalBounds().reduced (10, 4);
         textArea.removeFromLeft (72);
-        auto badgeZone = textArea.removeFromRight (165);
+        auto badgeZone = textArea.removeFromRight (210);
 
-        g.setColour (juce::Colours::white);
+        g.setColour (pal.heading);
         g.setFont (juce::FontOptions (12.8f, juce::Font::bold));
         g.drawFittedText (sample.name, textArea.removeFromTop (18), juce::Justification::centredLeft, 1);
 
-        g.setColour (kTextMuted);
+        g.setColour (pal.muted);
         g.setFont (juce::FontOptions (10.5f));
         auto sub = sample.exactType.isNotEmpty() ? sample.exactType : (sample.category.toUpperCase() + " One-Shot");
         g.drawFittedText (sub, textArea, juce::Justification::centredLeft, 1);
 
-        // Key / Hz / Category Badges
-        auto catPill = badgeZone.removeFromTop (18).reduced (2, 1);
-        g.setColour (kGold.withAlpha (0.16f));
-        g.fillRoundedRectangle (catPill.toFloat(), 4.0f);
-        g.setColour (kGold);
-        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-        g.drawFittedText (sample.category.toUpperCase() + "  |  " + sample.detectedKey, catPill, juce::Justification::centred, 1);
+        // Source Badge (DRIVE AUDIO vs SYNTH PREVIEW) + Key Pill
+        auto topPills = badgeZone.removeFromTop (18);
+        const bool hasDrive = sample.driveFileId.isNotEmpty();
 
-        g.setColour (juce::Colours::white.withAlpha (0.72f));
+        auto srcPill = topPills.removeFromRight (94).reduced (1, 1);
+        g.setColour (hasDrive ? pal.badgeSuccessBg : pal.badgeWarnBg);
+        g.fillRoundedRectangle (srcPill.toFloat(), 5.0f);
+        g.setColour (hasDrive ? pal.badgeSuccessFg : pal.badgeWarnFg);
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.drawFittedText (hasDrive ? "DRIVE AUDIO" : "SYNTH PREVIEW", srcPill, juce::Justification::centred, 1);
+
+        auto catPill = topPills.reduced (2, 1);
+        g.setColour (pal.secondaryBtnBg);
+        g.fillRoundedRectangle (catPill.toFloat(), 5.0f);
+        g.setColour (pal.secondaryBtnFg);
+        g.setFont (juce::FontOptions (9.8f, juce::Font::bold));
+        g.drawFittedText (sample.category.toUpperCase() + " | " + sample.detectedKey, catPill, juce::Justification::centred, 1);
+
+        g.setColour (pal.muted);
         g.setFont (juce::FontOptions (10.0f));
         juce::String metrics = juce::String (juce::roundToInt (sample.punchFrequencyHz > 0 ? sample.punchFrequencyHz : sample.fundamentalHz))
                              + "Hz  |  " + juce::String (juce::roundToInt (sample.decayMs)) + "ms";
-        g.drawFittedText (metrics, badgeZone, juce::Justification::centred, 1);
+        g.drawFittedText (metrics, badgeZone, juce::Justification::centredRight, 1);
     }
 
     void resized() override
@@ -312,11 +459,126 @@ private:
     int rowIdx = -1;
     beatgangsta::VaultSampleItem sample;
     bool isPlaying = false;
-    BgIconButton playBtn { "Play", BgIconButton::IconKind::Play, kEmerald, juce::Colours::white };
+    std::function<const beatgangsta::VstThemePalette&()> getPalette;
+    BgIconButton playBtn { "Play", BgIconButton::IconKind::Play, juce::Colour (0xff0ea5e9), juce::Colours::white };
     std::function<void (int)> playCb;
 };
 
 } // namespace
+
+// ============================================================================
+// BgWebLookAndFeel (Web App Theme & Pill Styling Clone)
+// ============================================================================
+BgWebLookAndFeel::BgWebLookAndFeel()
+{
+    setPalette (beatgangsta::getVstThemePalette (beatgangsta::VstTheme::Coldest));
+}
+
+void BgWebLookAndFeel::setPalette (const beatgangsta::VstThemePalette& next)
+{
+    palette = next;
+    setColour (juce::ResizableWindow::backgroundColourId, palette.canvasBg);
+    setColour (juce::PopupMenu::backgroundColourId, palette.shellCard);
+    setColour (juce::PopupMenu::textColourId, palette.heading);
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, palette.accent.withAlpha (0.22f));
+    setColour (juce::PopupMenu::highlightedTextColourId, palette.heading);
+    setColour (juce::ComboBox::backgroundColourId, palette.inputBg);
+    setColour (juce::ComboBox::textColourId, palette.inputFg);
+    setColour (juce::ComboBox::outlineColourId, palette.border);
+    setColour (juce::ComboBox::arrowColourId, palette.accent);
+    setColour (juce::ScrollBar::thumbColourId, palette.border);
+}
+
+void BgWebLookAndFeel::drawButtonBackground (juce::Graphics& g,
+                                             juce::Button& button,
+                                             const juce::Colour& backgroundColour,
+                                             bool highlighted,
+                                             bool down)
+{
+    auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
+    auto base = backgroundColour;
+    if (!button.isEnabled()) base = base.withAlpha (0.45f);
+    else if (down)           base = base.darker (0.14f);
+    else if (highlighted)    base = base.brighter (0.08f);
+
+    g.setColour (base);
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (palette.border.withAlpha (0.7f));
+    g.drawRoundedRectangle (bounds, 8.0f, 1.0f);
+}
+
+void BgWebLookAndFeel::fillTextEditorBackground (juce::Graphics& g, int width, int height, juce::TextEditor& ed)
+{
+    g.setColour (ed.findColour (juce::TextEditor::backgroundColourId));
+    g.fillRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, 8.0f);
+}
+
+void BgWebLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor& ed)
+{
+    const auto col = ed.hasKeyboardFocus (true)
+        ? palette.accent
+        : ed.findColour (juce::TextEditor::outlineColourId);
+    g.setColour (col);
+    g.drawRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, 8.0f, ed.hasKeyboardFocus (true) ? 1.5f : 1.0f);
+}
+
+void BgWebLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool,
+                                     int, int, int, int, juce::ComboBox& box)
+{
+    auto area = juce::Rectangle<float> (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f);
+    g.setColour (palette.inputBg);
+    g.fillRoundedRectangle (area, 8.0f);
+    g.setColour (box.hasKeyboardFocus (true) ? palette.accent : palette.border);
+    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+
+    juce::Path arrow;
+    const float cx = (float) width - 14.0f;
+    const float cy = (float) height * 0.5f;
+    arrow.startNewSubPath (cx - 4.0f, cy - 2.0f);
+    arrow.lineTo (cx, cy + 3.0f);
+    arrow.lineTo (cx + 4.0f, cy - 2.0f);
+    g.setColour (palette.accent);
+    g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void BgWebLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
+                                         float sliderPos, float, float,
+                                         juce::Slider::SliderStyle, juce::Slider&)
+{
+    const float cy = (float) y + (float) height * 0.5f;
+    const float trackX = (float) x + 4.0f;
+    const float trackW = juce::jmax (10.0f, (float) width - 8.0f);
+
+    g.setColour (palette.barBg);
+    g.fillRoundedRectangle (trackX, cy - 3.0f, trackW, 6.0f, 3.0f);
+
+    const float fillW = juce::jlimit (0.0f, trackW, sliderPos - trackX);
+    if (fillW > 0.0f)
+    {
+        juce::ColourGradient grad (palette.barFillStart, trackX, cy, palette.barFillEnd, trackX + trackW, cy, false);
+        g.setGradientFill (grad);
+        g.fillRoundedRectangle (trackX, cy - 3.0f, fillW, 6.0f, 3.0f);
+    }
+
+    const float thumbX = juce::jlimit (trackX, trackX + trackW, sliderPos);
+    g.setColour (palette.accent);
+    g.fillEllipse (thumbX - 6.0f, cy - 6.0f, 12.0f, 12.0f);
+    g.setColour (palette.heading);
+    g.drawEllipse (thumbX - 6.0f, cy - 6.0f, 12.0f, 12.0f, 1.0f);
+}
+
+void BgWebLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&,
+                                      int x, int y, int width, int height,
+                                      bool isVertical, int thumbStart, int thumbSize,
+                                      bool mouseOver, bool)
+{
+    if (thumbSize <= 0) return;
+    g.setColour (palette.border.withAlpha (mouseOver ? 0.95f : 0.65f));
+    if (isVertical)
+        g.fillRoundedRectangle ((float) x + 3.0f, (float) thumbStart, (float) juce::jmax (4, width - 6), (float) thumbSize, 4.0f);
+    else
+        g.fillRoundedRectangle ((float) thumbStart, (float) y + 3.0f, (float) thumbSize, (float) juce::jmax (4, height - 6), 4.0f);
+}
 
 // ============================================================================
 // BgIconButton
@@ -329,11 +591,11 @@ BgIconButton::BgIconButton (const juce::String& labelText, IconKind kind, juce::
 void BgIconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 {
     auto b = getLocalBounds().toFloat().reduced (0.5f);
-    auto fill = down ? bgColour.darker (0.25f) : (highlighted ? bgColour.brighter (0.12f) : bgColour);
+    auto fill = down ? bgColour.darker (0.18f) : (highlighted ? bgColour.brighter (0.08f) : bgColour);
     if (!isEnabled()) fill = fill.withAlpha (0.45f);
 
     g.setColour (fill);
-    g.fillRoundedRectangle (b, 5.0f);
+    g.fillRoundedRectangle (b, 8.0f);
 
     g.setColour (fgColour);
     auto iconBox = b.removeFromLeft (22.0f).reduced (5.0f);
@@ -345,7 +607,6 @@ void BgIconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
                          iconBox.getWidth() * 0.42f, iconBox.getHeight() * 0.42f,
                          0.0f, 0.4f, 5.3f, true);
         g.strokePath (p, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        // Arrow head on top-right of arc
         const float ax = iconBox.getCentreX() + iconBox.getWidth() * 0.30f;
         const float ay = iconBox.getCentreY() - iconBox.getHeight() * 0.25f;
         juce::Path tip;
@@ -380,6 +641,30 @@ void BgIconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
 
     g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
     g.drawFittedText (getButtonText(), b.toNearestInt().withTrimmedRight (4), juce::Justification::centred, 1);
+}
+
+// ============================================================================
+// HostedPluginWindow (Native PC VST GUI Host Window)
+// ============================================================================
+HostedPluginWindow::HostedPluginWindow (const juce::String& title,
+                                        juce::Colour bgColour,
+                                        std::function<void()> onCloseCb)
+    : juce::DocumentWindow (title, bgColour, juce::DocumentWindow::allButtons),
+      onClose (std::move (onCloseCb))
+{
+    setUsingNativeTitleBar (true);
+    setResizable (true, true);
+}
+
+HostedPluginWindow::~HostedPluginWindow()
+{
+    clearContentComponent();
+}
+
+void HostedPluginWindow::closeButtonPressed()
+{
+    if (onClose)
+        onClose();
 }
 
 // ============================================================================
@@ -418,7 +703,7 @@ void BgLoopbackAuthThread::run()
     {
         juce::MessageManager::callAsync ([cb = errorCb]()
         {
-            if (cb) cb ("Could not bind localhost OAuth port. Use 'Token' paste button instead.");
+            if (cb) cb ("[BG-AUTH-201] Could not bind localhost OAuth port (49152-49178). Use the 'Token' button to paste your BeatGangsta VST token.");
         });
         return;
     }
@@ -466,10 +751,10 @@ void BgLoopbackAuthThread::run()
                     }
 
                     const juce::String htmlBody = token.isNotEmpty()
-                        ? "<html><body style='background:#051711;color:#fff;font-family:sans-serif;text-align:center;padding:48px;'>"
-                          "<h1 style='color:#eab308;'>BeatGangsta Rack Connected</h1>"
+                        ? "<html><body style='background:#eef7ff;color:#0c4a6e;font-family:sans-serif;text-align:center;padding:48px;'>"
+                          "<h1 style='color:#0ea5e9;'>BeatGangsta Connected</h1>"
                           "<p>Signed in as <b>" + email + "</b>. You can return to your DAW now.</p></body></html>"
-                        : "<html><body style='background:#051711;color:#fca5a5;font-family:sans-serif;text-align:center;padding:48px;'>"
+                        : "<html><body style='background:#eef7ff;color:#b91c1c;font-family:sans-serif;text-align:center;padding:48px;'>"
                           "<h1>Login Cancelled or Missing Token</h1></body></html>";
 
                     juce::String httpResp;
@@ -502,9 +787,10 @@ void BgLoopbackAuthThread::run()
 BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGangstaRackAudioProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
-    setSize (880, 640);
+    setLookAndFeel (&bgLookAndFeel);
+    setSize (940, 680);
     setResizable (true, true);
-    setResizeLimits (760, 540, 1400, 960);
+    setResizeLimits (800, 560, 1480, 1000);
 
     mascotImage = juce::ImageCache::getFromMemory (BinaryData::beatgangsta_mascot_png,
                                                    BinaryData::beatgangsta_mascot_pngSize);
@@ -512,20 +798,26 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     auto sess = audioProcessor.getSessionState();
 
     // Header
-    addAndMakeVisible (brandTitleLabel);
-    brandTitleLabel.setText ("BEATGANGSTA RACK", juce::dontSendNotification);
-    brandTitleLabel.setColour (juce::Label::textColourId, kGold);
-    brandTitleLabel.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-
     addAndMakeVisible (userBadgeLabel);
-    userBadgeLabel.setColour (juce::Label::textColourId, juce::Colours::white);
-    userBadgeLabel.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    userBadgeLabel.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+
+    addAndMakeVisible (themeSelectorBox);
+    themeSelectorBox.addItem ("Coldest", 1);
+    themeSelectorBox.addItem ("Crazy Bird", 2);
+    themeSelectorBox.addItem ("Hustle Time", 3);
+    themeSelectorBox.addItem ("Chef Mode", 4);
+    themeSelectorBox.onChange = [this]()
+    {
+        const int id = themeSelectorBox.getSelectedId();
+        beatgangsta::VstTheme next = beatgangsta::VstTheme::Coldest;
+        if (id == 2) next = beatgangsta::VstTheme::CrazyBird;
+        else if (id == 3) next = beatgangsta::VstTheme::HustleTime;
+        else if (id == 4) next = beatgangsta::VstTheme::ChefMode;
+        applyTheme (next, true);
+    };
 
     addAndMakeVisible (serverUrlEditor);
     serverUrlEditor.setText (sess.serverUrl, false);
-    serverUrlEditor.setColour (juce::TextEditor::backgroundColourId, kPanelDark);
-    serverUrlEditor.setColour (juce::TextEditor::outlineColourId, kBorderDark);
-    serverUrlEditor.setColour (juce::TextEditor::textColourId, juce::Colours::lightgrey);
     serverUrlEditor.onReturnKey = [this]()
     {
         auto s = audioProcessor.getSessionState();
@@ -535,18 +827,12 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     };
 
     addAndMakeVisible (googleSignInBtn);
-    googleSignInBtn.setColour (juce::TextButton::buttonColourId, kGold);
-    googleSignInBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff051a12));
     googleSignInBtn.onClick = [this]() { startGoogleLoopbackLogin(); };
 
     addAndMakeVisible (pasteTokenBtn);
-    pasteTokenBtn.setColour (juce::TextButton::buttonColourId, kPanelDark);
-    pasteTokenBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::lightgrey);
     pasteTokenBtn.onClick = [this]() { promptPasteTokenLogin(); };
 
     addAndMakeVisible (signOutBtn);
-    signOutBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3f1318));
-    signOutBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfffca5a5));
     signOutBtn.onClick = [this]()
     {
         audioProcessor.clearSessionToken();
@@ -559,7 +845,7 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
         rebuildFilteredPlugins();
         vaultSampleBox.updateContent();
         if (currentTab == ActiveTab::Admin) switchTab (ActiveTab::GearRack);
-        updateStatusBanner ("Signed out of BeatGangsta Rack.");
+        updateStatusBanner ("Signed out of BeatGangsta.");
     };
 
     // Nav Tabs
@@ -569,18 +855,19 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
         btn.onClick = [this, t]() { switchTab (t); };
     };
     setupNavBtn (tabGearBtn, ActiveTab::GearRack);
+    setupNavBtn (tabPresetBtn, ActiveTab::PresetCreator);
     setupNavBtn (tabVaultBtn, ActiveTab::DrumVault);
     setupNavBtn (tabChainsBtn, ActiveTab::Chains);
     setupNavBtn (tabAdminBtn, ActiveTab::Admin);
 
-    // Tab 1: Gear Rack & Scanner
+    // Tab 1: Gear Rack & Two-Pass Scanner
     addAndMakeVisible (scanFoldersBtn);
-    scanFoldersBtn.setColour (juce::TextButton::buttonColourId, kEmerald);
-    scanFoldersBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff041711));
     scanFoldersBtn.onClick = [this]() { scanLocalFoldersNow(); };
 
+    addChildComponent (skipPluginBtn);
+    skipPluginBtn.onClick = [this]() { audioProcessor.skipCurrentScanPlugin(); };
+
     addAndMakeVisible (addFolderBtn);
-    addFolderBtn.setColour (juce::TextButton::buttonColourId, kCardDark);
     addFolderBtn.onClick = [this]()
     {
         fileChooser = std::make_unique<juce::FileChooser> ("Select VST3 / AU Plugin Folder",
@@ -601,7 +888,6 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     };
 
     addAndMakeVisible (toggleFoldersBtn);
-    toggleFoldersBtn.setColour (juce::TextButton::buttonColourId, kPanelDark);
     toggleFoldersBtn.onClick = [this]()
     {
         folderDrawerOpen = !folderDrawerOpen;
@@ -609,7 +895,6 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     };
 
     addAndMakeVisible (resetFoldersBtn);
-    resetFoldersBtn.setColour (juce::TextButton::buttonColourId, kPanelDark);
     resetFoldersBtn.onClick = [this]()
     {
         audioProcessor.resetDefaultScanFolders();
@@ -618,9 +903,6 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     };
 
     addAndMakeVisible (gearSearchEditor);
-    gearSearchEditor.setTextToShowWhenEmpty ("Filter plugins by name or vendor...", kTextMuted);
-    gearSearchEditor.setColour (juce::TextEditor::backgroundColourId, kPanelDark);
-    gearSearchEditor.setColour (juce::TextEditor::outlineColourId, kBorderDark);
     gearSearchEditor.onTextChange = [this]() { rebuildFilteredPlugins(); };
 
     addAndMakeVisible (filterAllBtn);
@@ -635,13 +917,47 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
 
     addAndMakeVisible (folderListBox);
     folderListBox.setRowHeight (28);
-    folderListBox.setColour (juce::ListBox::backgroundColourId, juce::Colour (0xff04120d));
 
     addAndMakeVisible (gearListBox);
-    gearListBox.setRowHeight (44);
-    gearListBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    gearListBox.setRowHeight (46);
 
-    // Tab 2: Drum Vault
+    // Tab 2: Preset Creator
+    addAndMakeVisible (presetPluginSelector);
+    addAndMakeVisible (loadPresetPluginBtn);
+    loadPresetPluginBtn.onClick = [this]()
+    {
+        const int idx = presetPluginSelector.getSelectedItemIndex();
+        if (idx >= 0 && idx < (int) presetPickerPlugins.size())
+            loadSelectedPluginForPresetCreator (presetPickerPlugins[(size_t) idx]);
+    };
+
+    addAndMakeVisible (openNativeGuiBtn);
+    openNativeGuiBtn.onClick = [this]() { openNativePluginGuiWindow(); };
+
+    addAndMakeVisible (refreshParamsBtn);
+    refreshParamsBtn.onClick = [this]() { refreshHostedParamsUi(); };
+
+    addAndMakeVisible (presetNameEditor);
+    presetNameEditor.setText ("BeatGangsta_Custom_Preset", false);
+
+    addAndMakeVisible (captureAndSyncBtn);
+    captureAndSyncBtn.onClick = [this]() { captureAndSyncPresetAsync(); };
+
+    addAndMakeVisible (presetHostSummaryLabel);
+    presetHostSummaryLabel.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    presetHostSummaryLabel.setText ("Select a scanned PC VST3 plugin above and click Load VST to open its live knobs or native GUI.",
+                                    juce::dontSendNotification);
+
+    addAndMakeVisible (paramSearchEditor);
+    paramSearchEditor.onTextChange = [this]() { refreshHostedParamsUi(); };
+
+    addAndMakeVisible (hostedParamBox);
+    hostedParamBox.setRowHeight (34);
+
+    addAndMakeVisible (capturedPresetBox);
+    capturedPresetBox.setRowHeight (42);
+
+    // Tab 3: Drum Vault
     addAndMakeVisible (refreshVaultBtn);
     refreshVaultBtn.onClick = [this]() { fetchDrumVaultAsync (true); };
 
@@ -649,27 +965,19 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     uploadOneShotsBtn.onClick = [this]() { uploadSelectedOneShotsAsync(); };
 
     addAndMakeVisible (vaultSearchEditor);
-    vaultSearchEditor.setTextToShowWhenEmpty ("Search Drum Vault one-shots (key, name, tag)...", kTextMuted);
-    vaultSearchEditor.setColour (juce::TextEditor::backgroundColourId, kPanelDark);
-    vaultSearchEditor.setColour (juce::TextEditor::outlineColourId, kBorderDark);
     vaultSearchEditor.onTextChange = [this]() { rebuildFilteredVaultSamples(); };
 
     addAndMakeVisible (vaultSummaryLabel);
-    vaultSummaryLabel.setColour (juce::Label::textColourId, kTextMuted);
-    vaultSummaryLabel.setFont (juce::FontOptions (11.5f));
+    vaultSummaryLabel.setFont (juce::FontOptions (11.5f, juce::Font::bold));
 
     addAndMakeVisible (vaultCategoryBox);
     vaultCategoryBox.setRowHeight (28);
-    vaultCategoryBox.setColour (juce::ListBox::backgroundColourId, kPanelDark);
 
     addAndMakeVisible (vaultSampleBox);
     vaultSampleBox.setRowHeight (48);
-    vaultSampleBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
 
-    // Tab 3: Rack Chains
+    // Tab 4: Rack Chains
     addAndMakeVisible (loadChainBtn);
-    loadChainBtn.setColour (juce::TextButton::buttonColourId, kEmerald);
-    loadChainBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff041711));
     loadChainBtn.onClick = [this]()
     {
         fileChooser = std::make_unique<juce::FileChooser> (
@@ -693,14 +1001,10 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
 
     addAndMakeVisible (chainTitleLabel);
     chainTitleLabel.setText ("Active Chain: " + audioProcessor.getLastChainTitle(), juce::dontSendNotification);
-    chainTitleLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     chainTitleLabel.setFont (juce::FontOptions (14.0f, juce::Font::bold));
 
-    // Tab 4: Admin Users
+    // Tab 5: Admin Users
     addAndMakeVisible (adminSearchEditor);
-    adminSearchEditor.setTextToShowWhenEmpty ("Search all BeatGangsta users...", kTextMuted);
-    adminSearchEditor.setColour (juce::TextEditor::backgroundColourId, kPanelDark);
-    adminSearchEditor.setColour (juce::TextEditor::outlineColourId, kBorderDark);
     adminSearchEditor.onTextChange = [this]() { rebuildFilteredAdminUsers(); };
 
     addAndMakeVisible (refreshAdminBtn);
@@ -708,27 +1012,70 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
 
     addAndMakeVisible (adminUserVaultHeaderLabel);
     adminUserVaultHeaderLabel.setText ("Select a producer on the left to inspect & play their Sample Vault.", juce::dontSendNotification);
-    adminUserVaultHeaderLabel.setColour (juce::Label::textColourId, kGold);
     adminUserVaultHeaderLabel.setFont (juce::FontOptions (12.5f, juce::Font::bold));
 
     addAndMakeVisible (adminUserBox);
     adminUserBox.setRowHeight (44);
-    adminUserBox.setColour (juce::ListBox::backgroundColourId, kPanelDark);
 
     addAndMakeVisible (adminSampleBox);
     adminSampleBox.setRowHeight (48);
-    adminSampleBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
 
-    // Status footer
+    // Status footer & Copyable Diagnostics Drawer
     addAndMakeVisible (statusLabel);
-    statusLabel.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
     statusLabel.setFont (juce::FontOptions (11.5f));
-    statusLabel.setText ("Ready. Sign in with Google or scan your VST folders across PC, Mac, and Linux.", juce::dontSendNotification);
+    statusLabel.setText (audioProcessor.getScanStatusText(), juce::dontSendNotification);
 
+    addAndMakeVisible (copyErrorBtn);
+    copyErrorBtn.onClick = [this]() { copyDiagnosticsToClipboard(); };
+
+    addAndMakeVisible (toggleLogsBtn);
+    toggleLogsBtn.onClick = [this]()
+    {
+        diagnosticsDrawerOpen = !diagnosticsDrawerOpen;
+        diagnosticsEditor.setVisible (diagnosticsDrawerOpen);
+        clearQuarantineBtn.setVisible (diagnosticsDrawerOpen);
+        clearLogsBtn.setVisible (diagnosticsDrawerOpen);
+        if (diagnosticsDrawerOpen)
+            refreshDiagnosticsUi();
+        resized();
+        repaint();
+    };
+
+    addChildComponent (diagnosticsEditor);
+    diagnosticsEditor.setMultiLine (true);
+    diagnosticsEditor.setReadOnly (true);
+    diagnosticsEditor.setScrollbarsShown (true);
+    diagnosticsEditor.setCaretVisible (false);
+    diagnosticsEditor.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 11.5f, juce::Font::plain));
+
+    addChildComponent (clearQuarantineBtn);
+    clearQuarantineBtn.onClick = [this]()
+    {
+        audioProcessor.clearQuarantinedFiles();
+        refreshDiagnosticsUi();
+        updateStatusBanner ("Cleared skipped plugin quarantine. Next scan will retry all plugins.");
+    };
+
+    addChildComponent (clearLogsBtn);
+    clearLogsBtn.onClick = [this]()
+    {
+        audioProcessor.clearDiagnostics();
+        refreshDiagnosticsUi();
+        updateStatusBanner ("Cleared diagnostic log.");
+    };
+
+    capturedPresetsCache = audioProcessor.getCapturedPresets();
+    applyTheme (sess.theme, false);
     rebuildFolderRows();
+    rebuildFilteredPlugins();
+    refreshPresetCreatorPluginList();
     refreshAuthUi();
+    refreshDiagnosticsUi();
     switchTab (ActiveTab::GearRack);
     startTimerHz (6);
+
+    if (audioProcessor.getErrorDiagnosticCount() > 0)
+        updateStatusBanner (audioProcessor.getScanStatusText(), true);
 
     if (sess.vstToken.isNotEmpty())
         fetchWhoAmIAndInitialData();
@@ -738,12 +1085,149 @@ BeatGangstaRackAudioProcessorEditor::~BeatGangstaRackAudioProcessorEditor()
 {
     *aliveFlag = false;
     stopTimer();
+    closeNativePluginGuiWindow();
     loopbackThread.reset();
     workerPool.removeAllJobs (true, 2500);
+    setLookAndFeel (nullptr);
+}
+
+void BeatGangstaRackAudioProcessorEditor::applyTheme (beatgangsta::VstTheme theme, bool persistToProcessor)
+{
+    currentTheme = theme;
+    themePalette = beatgangsta::getVstThemePalette (theme);
+    bgLookAndFeel.setPalette (themePalette);
+
+    if (persistToProcessor)
+        audioProcessor.setTheme (theme);
+
+    int selId = 1;
+    if (theme == beatgangsta::VstTheme::CrazyBird) selId = 2;
+    else if (theme == beatgangsta::VstTheme::HustleTime) selId = 3;
+    else if (theme == beatgangsta::VstTheme::ChefMode) selId = 4;
+    themeSelectorBox.setSelectedId (selId, juce::dontSendNotification);
+
+    // Apply palette colors across controls
+    auto applyInput = [this] (juce::TextEditor& ed, const juce::String& placeholder)
+    {
+        ed.setColour (juce::TextEditor::backgroundColourId, themePalette.inputBg);
+        ed.setColour (juce::TextEditor::outlineColourId, themePalette.border);
+        ed.setColour (juce::TextEditor::textColourId, themePalette.inputFg);
+        if (placeholder.isNotEmpty())
+            ed.setTextToShowWhenEmpty (placeholder, themePalette.muted);
+    };
+
+    applyInput (serverUrlEditor, "https://www.beatgangsta.com");
+    applyInput (gearSearchEditor, "Filter plugins by name or vendor...");
+    applyInput (presetNameEditor, "Preset file name...");
+    applyInput (paramSearchEditor, "Filter hosted VST parameters...");
+    applyInput (vaultSearchEditor, "Search Drum Vault one-shots (key, name, tag)...");
+    applyInput (adminSearchEditor, "Search all BeatGangsta users...");
+
+    googleSignInBtn.setColour (juce::TextButton::buttonColourId, themePalette.primaryBtnBg);
+    googleSignInBtn.setColour (juce::TextButton::textColourOffId, themePalette.primaryBtnFg);
+    pasteTokenBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    pasteTokenBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    signOutBtn.setColour (juce::TextButton::buttonColourId, themePalette.badgeErrorBg);
+    signOutBtn.setColour (juce::TextButton::textColourOffId, themePalette.badgeErrorFg);
+
+    const bool scanning = audioProcessor.isScanning();
+    scanFoldersBtn.setColour (juce::TextButton::buttonColourId, scanning ? themePalette.badgeErrorBg : themePalette.primaryBtnBg);
+    scanFoldersBtn.setColour (juce::TextButton::textColourOffId, scanning ? themePalette.badgeErrorFg : themePalette.primaryBtnFg);
+    skipPluginBtn.setColour (juce::TextButton::buttonColourId, themePalette.badgeWarnBg);
+    skipPluginBtn.setColour (juce::TextButton::textColourOffId, themePalette.badgeWarnFg);
+
+    addFolderBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    addFolderBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    toggleFoldersBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    toggleFoldersBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    resetFoldersBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    resetFoldersBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    syncAllBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
+
+    loadPresetPluginBtn.setColour (juce::TextButton::buttonColourId, themePalette.primaryBtnBg);
+    loadPresetPluginBtn.setColour (juce::TextButton::textColourOffId, themePalette.primaryBtnFg);
+    openNativeGuiBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    openNativeGuiBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    refreshParamsBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    refreshParamsBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    captureAndSyncBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
+    presetHostSummaryLabel.setColour (juce::Label::textColourId, themePalette.subtext);
+
+    refreshVaultBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
+    uploadOneShotsBtn.setPalette (themePalette.secondaryBtnBg, themePalette.secondaryBtnFg);
+    vaultSummaryLabel.setColour (juce::Label::textColourId, themePalette.subtext);
+
+    loadChainBtn.setColour (juce::TextButton::buttonColourId, themePalette.primaryBtnBg);
+    loadChainBtn.setColour (juce::TextButton::textColourOffId, themePalette.primaryBtnFg);
+    chainTitleLabel.setColour (juce::Label::textColourId, themePalette.heading);
+
+    refreshAdminBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
+    adminUserVaultHeaderLabel.setColour (juce::Label::textColourId, themePalette.accent);
+
+    folderListBox.setColour (juce::ListBox::backgroundColourId, themePalette.innerCard);
+    gearListBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    hostedParamBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    capturedPresetBox.setColour (juce::ListBox::backgroundColourId, themePalette.innerCard);
+    vaultCategoryBox.setColour (juce::ListBox::backgroundColourId, themePalette.shellCard);
+    vaultSampleBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+    adminUserBox.setColour (juce::ListBox::backgroundColourId, themePalette.shellCard);
+    adminSampleBox.setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+
+    diagnosticsEditor.setColour (juce::TextEditor::backgroundColourId, themePalette.innerCard);
+    diagnosticsEditor.setColour (juce::TextEditor::outlineColourId, themePalette.border);
+    diagnosticsEditor.setColour (juce::TextEditor::textColourId, themePalette.heading);
+    clearQuarantineBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    clearQuarantineBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    clearLogsBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
+    clearLogsBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+
+    switchTab (currentTab);
+    refreshAuthUi();
+    rebuildFilteredPlugins();
+    refreshDiagnosticsUi();
+    repaint();
 }
 
 void BeatGangstaRackAudioProcessorEditor::timerCallback()
 {
+    const bool scanningNow = audioProcessor.isScanning();
+    const auto rev = audioProcessor.getScanRevision();
+
+    if (scanningNow != lastScanWasRunning || rev != lastSeenRevision)
+    {
+        lastScanWasRunning = scanningNow;
+        lastSeenRevision = rev;
+
+        scanFoldersBtn.setButtonText (scanningNow ? "Stop Scan" : "Scan VST Folders");
+        scanFoldersBtn.setColour (juce::TextButton::buttonColourId, scanningNow ? themePalette.badgeErrorBg : themePalette.primaryBtnBg);
+        scanFoldersBtn.setColour (juce::TextButton::textColourOffId, scanningNow ? themePalette.badgeErrorFg : themePalette.primaryBtnFg);
+        skipPluginBtn.setVisible (currentTab == ActiveTab::GearRack && scanningNow);
+
+        const auto st = audioProcessor.getScanStatusText();
+        const bool isErr = st.startsWith ("[BG-");
+        if (scanningNow || rev > 0)
+            updateStatusBanner (st, isErr);
+
+        rebuildFilteredPlugins();
+        if (!scanningNow)
+            refreshPresetCreatorPluginList();
+
+        refreshDiagnosticsUi();
+        resized();
+        repaint();
+    }
+    else if (scanningNow)
+    {
+        repaint();
+        const auto elapsedMs = audioProcessor.getCurrentScanFileElapsedMs();
+        if (elapsedMs > 4500)
+        {
+            const auto stuckName = juce::File (audioProcessor.getCurrentScanningFile()).getFileName();
+            updateStatusBanner ("[BG-SCAN-104] Slow VST3 (" + juce::String ((int) (elapsedMs / 1000)) + "s): "
+                                + stuckName + " — click Skip Plugin or Stop Scan", true);
+        }
+    }
+
     if (currentTab == ActiveTab::DrumVault)
         vaultSampleBox.repaint();
     else if (currentTab == ActiveTab::Admin)
@@ -753,8 +1237,32 @@ void BeatGangstaRackAudioProcessorEditor::timerCallback()
 void BeatGangstaRackAudioProcessorEditor::updateStatusBanner (const juce::String& text, bool isError)
 {
     statusIsError = isError;
-    statusLabel.setColour (juce::Label::textColourId, isError ? juce::Colour (0xfffca5a5) : kEmerald);
+    statusLabel.setColour (juce::Label::textColourId, isError ? themePalette.badgeErrorFg : themePalette.subtext);
     statusLabel.setText (text, juce::dontSendNotification);
+    refreshDiagnosticsUi();
+}
+
+void BeatGangstaRackAudioProcessorEditor::refreshDiagnosticsUi()
+{
+    const auto count = (int) audioProcessor.getDiagnostics().size();
+    const auto errCount = audioProcessor.getErrorDiagnosticCount();
+    toggleLogsBtn.setButtonText ("Logs (" + juce::String (count) + ")");
+    toggleLogsBtn.setColour (juce::TextButton::buttonColourId, errCount > 0 ? themePalette.badgeWarnBg : themePalette.secondaryBtnBg);
+    toggleLogsBtn.setColour (juce::TextButton::textColourOffId, errCount > 0 ? themePalette.badgeWarnFg : themePalette.secondaryBtnFg);
+
+    copyErrorBtn.setColour (juce::TextButton::buttonColourId, errCount > 0 ? themePalette.badgeErrorBg : themePalette.secondaryBtnBg);
+    copyErrorBtn.setColour (juce::TextButton::textColourOffId, errCount > 0 ? themePalette.badgeErrorFg : themePalette.secondaryBtnFg);
+
+    if (diagnosticsDrawerOpen)
+        diagnosticsEditor.setText (audioProcessor.buildDiagnosticReportText(), false);
+}
+
+void BeatGangstaRackAudioProcessorEditor::copyDiagnosticsToClipboard()
+{
+    const auto report = audioProcessor.buildDiagnosticReportText();
+    juce::SystemClipboard::copyTextToClipboard (report);
+    statusLabel.setColour (juce::Label::textColourId, themePalette.accent);
+    statusLabel.setText ("Copied Error Code & Diagnostic Report to clipboard — paste it straight into chat!", juce::dontSendNotification);
 }
 
 void BeatGangstaRackAudioProcessorEditor::refreshAuthUi()
@@ -770,15 +1278,15 @@ void BeatGangstaRackAudioProcessorEditor::refreshAuthUi()
     if (signedIn)
     {
         juce::String badge = sess.userEmail;
-        if (sess.isAdmin) badge << "  [ADMIN]";
-        badge << "  |  " << (sess.driveConnected ? "Drive OK" : "Drive Pending");
+        if (sess.isAdmin) badge << " [ADMIN]";
+        badge << " | " << (sess.driveConnected ? "Drive OK" : "Drive Pending");
         userBadgeLabel.setText (badge, juce::dontSendNotification);
-        userBadgeLabel.setColour (juce::Label::textColourId, sess.isAdmin ? kGold : kEmerald);
+        userBadgeLabel.setColour (juce::Label::textColourId, themePalette.badgeSuccessFg);
     }
     else
     {
-        userBadgeLabel.setText ("Not signed in (Guest local scan mode)", juce::dontSendNotification);
-        userBadgeLabel.setColour (juce::Label::textColourId, kTextMuted);
+        userBadgeLabel.setText ("Not signed in (local VST scan mode)", juce::dontSendNotification);
+        userBadgeLabel.setColour (juce::Label::textColourId, themePalette.muted);
     }
 
     resized();
@@ -792,20 +1300,23 @@ void BeatGangstaRackAudioProcessorEditor::switchTab (ActiveTab tab)
     auto styleTab = [this] (juce::TextButton& b, ActiveTab t)
     {
         const bool active = (currentTab == t);
-        b.setColour (juce::TextButton::buttonColourId, active ? kGold : kPanelDark);
-        b.setColour (juce::TextButton::textColourOffId, active ? juce::Colour (0xff051a12) : juce::Colours::lightgrey);
+        b.setColour (juce::TextButton::buttonColourId, active ? themePalette.primaryBtnBg : themePalette.shellCard);
+        b.setColour (juce::TextButton::textColourOffId, active ? themePalette.primaryBtnFg : themePalette.subtext);
     };
     styleTab (tabGearBtn, ActiveTab::GearRack);
+    styleTab (tabPresetBtn, ActiveTab::PresetCreator);
     styleTab (tabVaultBtn, ActiveTab::DrumVault);
     styleTab (tabChainsBtn, ActiveTab::Chains);
     styleTab (tabAdminBtn, ActiveTab::Admin);
 
     const bool isGear   = (tab == ActiveTab::GearRack);
+    const bool isPreset = (tab == ActiveTab::PresetCreator);
     const bool isVault  = (tab == ActiveTab::DrumVault);
     const bool isChains = (tab == ActiveTab::Chains);
     const bool isAdmin  = (tab == ActiveTab::Admin);
 
     scanFoldersBtn.setVisible (isGear);
+    skipPluginBtn.setVisible (isGear && audioProcessor.isScanning());
     addFolderBtn.setVisible (isGear);
     toggleFoldersBtn.setVisible (isGear);
     resetFoldersBtn.setVisible (isGear && folderDrawerOpen);
@@ -816,6 +1327,17 @@ void BeatGangstaRackAudioProcessorEditor::switchTab (ActiveTab tab)
     filterSyncedBtn.setVisible (isGear);
     syncAllBtn.setVisible (isGear);
     gearListBox.setVisible (isGear);
+
+    presetPluginSelector.setVisible (isPreset);
+    loadPresetPluginBtn.setVisible (isPreset);
+    openNativeGuiBtn.setVisible (isPreset);
+    refreshParamsBtn.setVisible (isPreset);
+    presetNameEditor.setVisible (isPreset);
+    captureAndSyncBtn.setVisible (isPreset);
+    presetHostSummaryLabel.setVisible (isPreset);
+    paramSearchEditor.setVisible (isPreset);
+    hostedParamBox.setVisible (isPreset);
+    capturedPresetBox.setVisible (isPreset);
 
     refreshVaultBtn.setVisible (isVault);
     uploadOneShotsBtn.setVisible (isVault);
@@ -833,6 +1355,8 @@ void BeatGangstaRackAudioProcessorEditor::switchTab (ActiveTab tab)
     adminUserBox.setVisible (isAdmin);
     adminSampleBox.setVisible (isAdmin);
 
+    if (isPreset)
+        refreshPresetCreatorPluginList();
     if (isVault && allVaultSamples.empty() && audioProcessor.getSessionState().vstToken.isNotEmpty())
         fetchDrumVaultAsync (false);
     if (isAdmin && allAdminUsers.empty() && audioProcessor.getSessionState().isAdmin)
@@ -872,6 +1396,9 @@ void BeatGangstaRackAudioProcessorEditor::startGoogleLoopbackLogin()
         [this, alive] (juce::String err)
         {
             if (!*alive) return;
+            audioProcessor.logDiagnostic ("BG-AUTH-201", "Google Loopback Auth Error",
+                                          "Could not complete browser sign-in over localhost.",
+                                          err, true);
             updateStatusBanner (err, true);
         });
     loopbackThread->startThread();
@@ -915,14 +1442,17 @@ void BeatGangstaRackAudioProcessorEditor::fetchWhoAmIAndInitialData()
         juce::String err;
         auto res = performHttpJson ("GET", sess.serverUrl + "/api/vst/me", sess.vstToken, {}, status, err);
 
-        juce::MessageManager::callAsync ([this, alive, res, status, err]()
+        juce::MessageManager::callAsync ([this, alive, res, status, err, sess]()
         {
             if (!*alive) return;
             if (status == 401)
             {
                 audioProcessor.clearSessionToken();
                 refreshAuthUi();
-                updateStatusBanner ("Session expired. Please sign in with Google again.", true);
+                audioProcessor.logDiagnostic ("BG-AUTH-202", "Session Expired (HTTP 401)",
+                                              "Your BeatGangsta VST sign-in token expired or is invalid. Click Sign in with Google or paste a new VST Token.",
+                                              sess.serverUrl + "/api/vst/me", true);
+                updateStatusBanner ("[BG-AUTH-202] Session expired. Please sign in with Google again.", true);
                 return;
             }
             if (auto* uObj = res.getProperty ("user", juce::var()).getDynamicObject())
@@ -939,7 +1469,10 @@ void BeatGangstaRackAudioProcessorEditor::fetchWhoAmIAndInitialData()
             }
             else if (err.isNotEmpty())
             {
-                updateStatusBanner (err, true);
+                audioProcessor.logDiagnostic ("BG-NET-301", "Account Check Failed",
+                                              "Could not connect to BeatGangsta server to verify your account.",
+                                              sess.serverUrl + "/api/vst/me | " + err, true);
+                updateStatusBanner ("[BG-NET-301] " + err, true);
             }
         });
     });
@@ -960,12 +1493,16 @@ void BeatGangstaRackAudioProcessorEditor::fetchUserGearRackAsync()
         juce::String err;
         auto res = performHttpJson ("GET", sess.serverUrl + "/api/vst/gear-rack", sess.vstToken, {}, status, err);
 
-        juce::MessageManager::callAsync ([this, alive, res, status, err]()
+        juce::MessageManager::callAsync ([this, alive, res, status, err, sess]()
         {
             if (!*alive) return;
-            if (status >= 400)
+            if (status >= 400 || err.isNotEmpty())
             {
-                updateStatusBanner (err.isNotEmpty() ? err : "Failed loading BeatGangsta Gear Rack.", true);
+                const auto msg = err.isNotEmpty() ? err : "Failed loading BeatGangsta Gear Rack.";
+                audioProcessor.logDiagnostic ("BG-NET-302", "Gear Rack Fetch Failed",
+                                              "Could not fetch your BeatGangsta Gear Rack list from the server.",
+                                              sess.serverUrl + "/api/vst/gear-rack | HTTP " + juce::String (status) + " | " + msg, true);
+                updateStatusBanner ("[BG-NET-302] " + msg, true);
                 return;
             }
 
@@ -996,11 +1533,16 @@ void BeatGangstaRackAudioProcessorEditor::fetchUserGearRackAsync()
 
 void BeatGangstaRackAudioProcessorEditor::scanLocalFoldersNow()
 {
+    if (audioProcessor.isScanning())
+    {
+        audioProcessor.cancelDirectoryScan();
+        updateStatusBanner ("Stopping VST scan...", true);
+        return;
+    }
+
     auto jsonFile = BeatGangstaRackAudioProcessor::getBridgeDataDir().getChildFile ("Gear_Preset_Map.json");
-    updateStatusBanner ("Scanning enabled VST directories...");
-    auto msg = audioProcessor.scanConfiguredDirectories (jsonFile);
-    rebuildFilteredPlugins();
-    updateStatusBanner (msg);
+    updateStatusBanner ("Starting 2-Pass VST3 Scan (Discover + Learn Parameter Schemas)...");
+    audioProcessor.startAsyncDirectoryScan (jsonFile);
 }
 
 void BeatGangstaRackAudioProcessorEditor::rebuildFolderRows()
@@ -1041,12 +1583,12 @@ void BeatGangstaRackAudioProcessorEditor::rebuildFilteredPlugins()
     syncAllBtn.setButtonText ("Sync All (" + juce::String (newCount) + ")");
     syncAllBtn.setEnabled (newCount > 0 && !isBusySync);
 
-    filterAllBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::All ? kGold : kPanelDark);
-    filterAllBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::All ? kBgDark : juce::Colours::lightgrey);
-    filterNewBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::NotUploaded ? kGold : kPanelDark);
-    filterNewBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::NotUploaded ? kBgDark : juce::Colours::lightgrey);
-    filterSyncedBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::InGearRack ? kGold : kPanelDark);
-    filterSyncedBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::InGearRack ? kBgDark : juce::Colours::lightgrey);
+    filterAllBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::All ? themePalette.primaryBtnBg : themePalette.shellCard);
+    filterAllBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::All ? themePalette.primaryBtnFg : themePalette.subtext);
+    filterNewBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::NotUploaded ? themePalette.primaryBtnBg : themePalette.shellCard);
+    filterNewBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::NotUploaded ? themePalette.primaryBtnFg : themePalette.subtext);
+    filterSyncedBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::InGearRack ? themePalette.primaryBtnBg : themePalette.shellCard);
+    filterSyncedBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::InGearRack ? themePalette.primaryBtnFg : themePalette.subtext);
 
     gearListBox.updateContent();
     gearListBox.repaint();
@@ -1065,7 +1607,7 @@ void BeatGangstaRackAudioProcessorEditor::syncSinglePluginToBeatGangsta (int fil
     auto item = filteredPlugins[(size_t) filteredIndex];
     filteredPlugins[(size_t) filteredIndex].isSyncing = true;
     gearListBox.repaint();
-    updateStatusBanner ("Researching & syncing " + item.name + " (" + item.manufacturer + ")...");
+    updateStatusBanner ("Researching & syncing " + item.name + " (" + item.manufacturer + ") + schema...");
 
     auto alive = aliveFlag;
     workerPool.addJob ([this, alive, sess, item]()
@@ -1077,7 +1619,11 @@ void BeatGangstaRackAudioProcessorEditor::syncSinglePluginToBeatGangsta (int fil
         pObj->setProperty ("version", item.version);
         pObj->setProperty ("category", item.category);
         pObj->setProperty ("format", item.format);
-        pObj->setProperty ("uid", item.uidHex);
+        pObj->setProperty ("uid", item.vst3Cid32.isNotEmpty() ? item.vst3Cid32 : item.uidHex);
+        pObj->setProperty ("vst3Cid", item.vst3Cid32);
+        pObj->setProperty ("presetExt", item.presetExt);
+        if (item.presetTemplateB64.isNotEmpty())
+            pObj->setProperty ("templateB64", item.presetTemplateB64);
         pObj->setProperty ("parameters", item.parametersJson);
         arr.add (juce::var (pObj));
 
@@ -1086,16 +1632,19 @@ void BeatGangstaRackAudioProcessorEditor::syncSinglePluginToBeatGangsta (int fil
 
         int status = 0;
         juce::String err;
-        auto res = performHttpJson ("POST", sess.serverUrl + "/api/vst/research-and-sync",
-                                    sess.vstToken, juce::JSON::toString (juce::var (root)), status, err);
+        performHttpJson ("POST", sess.serverUrl + "/api/vst/research-and-sync",
+                         sess.vstToken, juce::JSON::toString (juce::var (root)), status, err);
 
         juce::MessageManager::callAsync ([this, alive, item, status, err]()
         {
             if (!*alive) return;
-            if (status >= 400)
+            if (status >= 400 || err.isNotEmpty())
             {
                 rebuildFilteredPlugins();
-                updateStatusBanner ("Sync failed for " + item.name + ": " + err, true);
+                audioProcessor.logDiagnostic ("BG-SYNC-302", "Plugin Research & Sync Failed",
+                                              "BeatGangsta could not sync this plugin to your Gear Rack.",
+                                              item.name + " | HTTP " + juce::String (status) + " | " + err, true);
+                updateStatusBanner ("[BG-SYNC-302] Sync failed for " + item.name + ": " + err, true);
                 return;
             }
             juce::StringArray keys;
@@ -1104,7 +1653,7 @@ void BeatGangstaRackAudioProcessorEditor::syncSinglePluginToBeatGangsta (int fil
             audioProcessor.markPluginsUploadedToGearRack (keys);
             rebuildFilteredPlugins();
             fetchUserGearRackAsync();
-            updateStatusBanner ("Researched & synced " + item.name + " to your BeatGangsta Gear Rack!");
+            updateStatusBanner ("Synced " + item.name + " + exact preset schema to BeatGangsta!");
         });
     });
 }
@@ -1130,13 +1679,13 @@ void BeatGangstaRackAudioProcessorEditor::syncAllUnuploadedPlugins()
 
     isBusySync = true;
     syncAllBtn.setEnabled (false);
-    updateStatusBanner ("Researching & syncing " + juce::String ((int) pending.size()) + " unuploaded plugins...");
+    updateStatusBanner ("Syncing " + juce::String ((int) pending.size()) + " plugins + preset templates...");
 
     auto alive = aliveFlag;
     workerPool.addJob ([this, alive, sess, pending]()
     {
         int totalSynced = 0;
-        const size_t batchSize = 10;
+        const size_t batchSize = 5;
 
         for (size_t offset = 0; offset < pending.size(); offset += batchSize)
         {
@@ -1154,7 +1703,11 @@ void BeatGangstaRackAudioProcessorEditor::syncAllUnuploadedPlugins()
                 pObj->setProperty ("version", item.version);
                 pObj->setProperty ("category", item.category);
                 pObj->setProperty ("format", item.format);
-                pObj->setProperty ("uid", item.uidHex);
+                pObj->setProperty ("uid", item.vst3Cid32.isNotEmpty() ? item.vst3Cid32 : item.uidHex);
+                pObj->setProperty ("vst3Cid", item.vst3Cid32);
+                pObj->setProperty ("presetExt", item.presetExt);
+                if (item.presetTemplateB64.isNotEmpty())
+                    pObj->setProperty ("templateB64", item.presetTemplateB64);
                 pObj->setProperty ("parameters", item.parametersJson);
                 arr.add (juce::var (pObj));
                 syncedKeys.add (item.canonicalKey);
@@ -1188,13 +1741,217 @@ void BeatGangstaRackAudioProcessorEditor::syncAllUnuploadedPlugins()
             if (!*alive) return;
             isBusySync = false;
             fetchUserGearRackAsync();
-            updateStatusBanner ("Completed Sync All: researched & synced " + juce::String (totalSynced) + " plugins to BeatGangsta Gear Rack!");
+            updateStatusBanner ("Completed Sync All: synced " + juce::String (totalSynced) + " plugins + preset schemas!");
+        });
+    });
+}
+
+void BeatGangstaRackAudioProcessorEditor::openPluginInPresetCreator (int filteredIndex)
+{
+    if (filteredIndex < 0 || filteredIndex >= (int) filteredPlugins.size()) return;
+    const auto item = filteredPlugins[(size_t) filteredIndex];
+    switchTab (ActiveTab::PresetCreator);
+    refreshPresetCreatorPluginList();
+    for (int i = 0; i < (int) presetPickerPlugins.size(); ++i)
+    {
+        if (presetPickerPlugins[(size_t) i].canonicalKey == item.canonicalKey)
+        {
+            presetPluginSelector.setSelectedItemIndex (i, juce::dontSendNotification);
+            break;
+        }
+    }
+    loadSelectedPluginForPresetCreator (item);
+}
+
+// ============================================================================
+// Preset Creator (Live PC VST Hosting + Native GUI + Capture & Drive Sync)
+// ============================================================================
+void BeatGangstaRackAudioProcessorEditor::refreshPresetCreatorPluginList()
+{
+    presetPickerPlugins = audioProcessor.getDiscoveredPlugins();
+    const int prevSel = presetPluginSelector.getSelectedItemIndex();
+    presetPluginSelector.clear (juce::dontSendNotification);
+
+    for (int i = 0; i < (int) presetPickerPlugins.size(); ++i)
+    {
+        const auto& p = presetPickerPlugins[(size_t) i];
+        presetPluginSelector.addItem (p.name + " (" + p.manufacturer + ")", i + 1);
+    }
+
+    if (audioProcessor.hasHostedPresetPlugin())
+    {
+        const auto info = audioProcessor.getHostedPresetPluginInfo();
+        for (int i = 0; i < (int) presetPickerPlugins.size(); ++i)
+        {
+            if (presetPickerPlugins[(size_t) i].canonicalKey == info.canonicalKey)
+            {
+                presetPluginSelector.setSelectedItemIndex (i, juce::dontSendNotification);
+                return;
+            }
+        }
+    }
+    if (prevSel >= 0 && prevSel < (int) presetPickerPlugins.size())
+        presetPluginSelector.setSelectedItemIndex (prevSel, juce::dontSendNotification);
+    else if (!presetPickerPlugins.empty())
+        presetPluginSelector.setSelectedItemIndex (0, juce::dontSendNotification);
+}
+
+void BeatGangstaRackAudioProcessorEditor::loadSelectedPluginForPresetCreator (const beatgangsta::DiscoveredVstItem& item)
+{
+    closeNativePluginGuiWindow();
+    juce::String err;
+    if (!audioProcessor.openHostedPluginForPreset (item, err))
+    {
+        presetHostSummaryLabel.setText ("Failed loading " + item.name + ": " + err, juce::dontSendNotification);
+        updateStatusBanner (err, true);
+        return;
+    }
+
+    const auto hosted = audioProcessor.getHostedPresetPluginInfo();
+    presetNameEditor.setText (hosted.name + "_BG_Preset", false);
+    presetHostSummaryLabel.setText (
+        hosted.name + "  |  CID: " + hosted.vst3Cid32.substring (0, 8) + "...  |  "
+        + juce::String ((int) audioProcessor.getHostedParamsSnapshot().size()) + " live parameters",
+        juce::dontSendNotification);
+    refreshHostedParamsUi();
+    updateStatusBanner ("Loaded " + hosted.name + " into BeatGangsta Preset Creator.");
+}
+
+void BeatGangstaRackAudioProcessorEditor::refreshHostedParamsUi()
+{
+    allHostedParams = audioProcessor.getHostedParamsSnapshot();
+    const auto q = paramSearchEditor.getText().trim().toLowerCase();
+    filteredHostedParams.clear();
+    for (const auto& p : allHostedParams)
+    {
+        if (q.isEmpty() || p.name.toLowerCase().contains (q) || p.id.toLowerCase().contains (q))
+            filteredHostedParams.push_back (p);
+    }
+    hostedParamBox.updateContent();
+    hostedParamBox.repaint();
+}
+
+void BeatGangstaRackAudioProcessorEditor::openNativePluginGuiWindow()
+{
+    if (!audioProcessor.hasHostedPresetPlugin())
+    {
+        updateStatusBanner ("Load a VST3 plugin first before opening its native GUI.", true);
+        return;
+    }
+
+    if (nativePluginWindow != nullptr)
+    {
+        nativePluginWindow->toFront (true);
+        return;
+    }
+
+    auto* ed = audioProcessor.createHostedPluginEditor();
+    if (ed == nullptr)
+    {
+        updateStatusBanner ("This plugin does not expose a native GUI editor — tweak sliders directly below.", true);
+        return;
+    }
+
+    const auto info = audioProcessor.getHostedPresetPluginInfo();
+    nativePluginWindow = std::make_unique<HostedPluginWindow> (
+        info.name + " — BeatGangsta Preset Capture",
+        themePalette.canvasBg,
+        [this]()
+        {
+            closeNativePluginGuiWindow();
+            refreshHostedParamsUi();
+        });
+
+    nativePluginWindow->setContentOwned (ed, true);
+    nativePluginWindow->centreAroundComponent (this, ed->getWidth(), ed->getHeight());
+    nativePluginWindow->setVisible (true);
+    updateStatusBanner ("Opened native GUI for " + info.name + ". Tweak knobs, then click Save Preset & Sync!");
+}
+
+void BeatGangstaRackAudioProcessorEditor::closeNativePluginGuiWindow()
+{
+    nativePluginWindow.reset();
+}
+
+void BeatGangstaRackAudioProcessorEditor::captureAndSyncPresetAsync()
+{
+    if (!audioProcessor.hasHostedPresetPlugin())
+    {
+        updateStatusBanner ("Load a VST3 plugin first before capturing a preset.", true);
+        return;
+    }
+
+    const auto presetName = presetNameEditor.getText().trim();
+    juce::File outFile;
+    juce::String templateB64;
+    juce::var paramsJson;
+    juce::String errOut;
+
+    if (!audioProcessor.captureActivePluginPreset (presetName, outFile, templateB64, paramsJson, errOut))
+    {
+        updateStatusBanner (errOut, true);
+        return;
+    }
+
+    capturedPresetsCache = audioProcessor.getCapturedPresets();
+    capturedPresetBox.updateContent();
+    capturedPresetBox.repaint();
+    rebuildFilteredPlugins();
+
+    const auto info = audioProcessor.getHostedPresetPluginInfo();
+    auto sess = audioProcessor.getSessionState();
+    if (sess.vstToken.isEmpty())
+    {
+        updateStatusBanner ("Saved local preset to " + outFile.getFileName() + " (sign in with Google to sync to BeatGangsta & Drive).");
+        return;
+    }
+
+    updateStatusBanner ("Saved " + outFile.getFileName() + " locally. Uploading preset schema & binary to BeatGangsta + Drive...");
+    auto alive = aliveFlag;
+    const auto filePath = outFile.getFullPathName();
+    const auto ext = outFile.getFileExtension();
+
+    workerPool.addJob ([this, alive, sess, info, presetName, ext, templateB64, paramsJson, filePath]()
+    {
+        auto* body = new juce::DynamicObject();
+        body->setProperty ("pluginName", info.name);
+        body->setProperty ("vendor", info.manufacturer);
+        body->setProperty ("vst3Cid", info.vst3Cid32);
+        body->setProperty ("presetName", presetName);
+        body->setProperty ("presetExt", ext);
+        body->setProperty ("version", info.version);
+        body->setProperty ("templateB64", templateB64);
+        body->setProperty ("parameters", paramsJson);
+
+        int status = 0;
+        juce::String err;
+        auto res = performHttpJson ("POST", sess.serverUrl + "/api/vst/preset-templates",
+                                    sess.vstToken, juce::JSON::toString (juce::var (body)), status, err);
+
+        juce::MessageManager::callAsync ([this, alive, res, status, err, filePath, outName = juce::File (filePath).getFileName()]()
+        {
+            if (!*alive) return;
+            if (status >= 400 || err.isNotEmpty())
+            {
+                audioProcessor.logDiagnostic ("BG-PRESET-606", "Preset Cloud Sync Failed",
+                                              "Preset was saved locally, but uploading to BeatGangsta / Drive returned an error.",
+                                              outName + " | HTTP " + juce::String (status) + " | " + err, true);
+                updateStatusBanner ("Saved locally (" + outName + "), cloud upload error: " + err, true);
+                return;
+            }
+            const bool syncedDrive = (bool) res.getProperty ("driveSynced", false);
+            if (syncedDrive)
+                audioProcessor.markCapturedPresetSynced (filePath);
+            capturedPresetsCache = audioProcessor.getCapturedPresets();
+            capturedPresetBox.updateContent();
+            capturedPresetBox.repaint();
+            updateStatusBanner ("Captured & synced " + outName + (syncedDrive ? " to BeatGangsta + Google Drive!" : " to BeatGangsta DB!"));
         });
     });
 }
 
 // ============================================================================
-// Drum Vault (Google Drive Sample Vault + One-Shot Gate + Direct Audio Play)
+// Drum Vault (Google Drive Sample Vault + Extension Cache + Synth Fallback)
 // ============================================================================
 void BeatGangstaRackAudioProcessorEditor::fetchDrumVaultAsync (bool forceDriveRefresh)
 {
@@ -1218,14 +1975,20 @@ void BeatGangstaRackAudioProcessorEditor::fetchDrumVaultAsync (bool forceDriveRe
         juce::MessageManager::callAsync ([this, alive, res, status, err, sess]()
         {
             if (!*alive) return;
-            if (status >= 400)
+            if (status >= 400 || err.isNotEmpty())
             {
-                updateStatusBanner (err.isNotEmpty() ? err : "Failed connecting Drum Vault.", true);
+                const auto msg = err.isNotEmpty() ? err : "Failed connecting Drum Vault.";
+                audioProcessor.logDiagnostic ("BG-VAULT-401", "Drum Vault Connection Failed",
+                                              "Could not fetch your Google Drive Sample Vault list.",
+                                              "HTTP " + juce::String (status) + " | " + msg, true);
+                updateStatusBanner ("[BG-VAULT-401] " + msg, true);
                 return;
             }
 
             allVaultSamples.clear();
             vaultCategoryCounts.clear();
+            int driveAudioCount = 0;
+            int synthOnlyCount = 0;
 
             auto arr = res.getProperty ("samples", juce::var());
             if (arr.isArray())
@@ -1250,16 +2013,21 @@ void BeatGangstaRackAudioProcessorEditor::fetchDrumVaultAsync (bool forceDriveRe
                     {
                         allVaultSamples.push_back (item);
                         vaultCategoryCounts[item.category] = vaultCategoryCounts[item.category] + 1;
+                        if (item.driveFileId.isNotEmpty()) ++driveAudioCount;
+                        else ++synthOnlyCount;
                     }
                 }
             }
 
-            vaultSummaryLabel.setText (juce::String ((int) allVaultSamples.size()) + " One-Shots in Drum Vault",
+            vaultSummaryLabel.setText (juce::String ((int) allVaultSamples.size()) + " One-Shots  |  "
+                                       + juce::String (driveAudioCount) + " Drive Audio  |  "
+                                       + juce::String (synthOnlyCount) + " Synth Preview",
                                        juce::dontSendNotification);
             rebuildFilteredVaultSamples();
             vaultCategoryBox.updateContent();
             vaultCategoryBox.repaint();
-            updateStatusBanner ("Drum Vault connected (" + juce::String ((int) allVaultSamples.size()) + " samples ready to play).");
+            updateStatusBanner ("Drum Vault connected (" + juce::String (driveAudioCount) + " Drive Audio, "
+                                + juce::String (synthOnlyCount) + " Synth Preview).");
         });
     });
 }
@@ -1391,17 +2159,19 @@ void BeatGangstaRackAudioProcessorEditor::auditionSample (const beatgangsta::Vau
 
     if (sample.driveFileId.isEmpty())
     {
-        updateStatusBanner ("Sample '" + sample.name + "' does not have a Google Drive audio file attached yet.", true);
+        audioProcessor.playSynthesizedPreview (sample);
+        updateStatusBanner ("Synth Preview: " + sample.name + " (" + sample.detectedKey + " — upload file to Drive for real WAV/MP3)");
+        vaultSampleBox.repaint();
+        adminSampleBox.repaint();
         return;
     }
 
-    const auto cachedFile = BeatGangstaRackAudioProcessor::getSampleCacheDir()
-                                .getChildFile (sample.driveFileId + ".wav");
-    if (cachedFile.existsAsFile() && cachedFile.getSize() > 64)
+    const auto existingCached = findExistingCachedSampleFile (sample.driveFileId);
+    if (existingCached.existsAsFile())
     {
-        if (audioProcessor.playAudioFile (cachedFile, sampleKey))
+        if (audioProcessor.playAudioFile (existingCached, sampleKey))
         {
-            updateStatusBanner ("Playing: " + sample.name);
+            updateStatusBanner ("Playing Drive Audio: " + sample.name);
             vaultSampleBox.repaint();
             adminSampleBox.repaint();
             return;
@@ -1412,32 +2182,48 @@ void BeatGangstaRackAudioProcessorEditor::auditionSample (const beatgangsta::Vau
     updateStatusBanner ("Buffering '" + sample.name + "' from Google Drive...");
     auto alive = aliveFlag;
 
-    workerPool.addJob ([this, alive, sess, sample, sampleKey, cachedFile]()
+    workerPool.addJob ([this, alive, sess, sample, sampleKey]()
     {
         juce::String url = sess.serverUrl + "/api/vst/vault/stream/" + juce::URL::addEscapeChars (sample.driveFileId, true);
         if (sample.ownerEmail.isNotEmpty())
             url << "?ownerEmail=" << juce::URL::addEscapeChars (sample.ownerEmail, true);
 
         juce::MemoryBlock data;
+        juce::String audioExt;
         int status = 0;
         juce::String err;
-        const bool ok = performHttpDownload (url, sess.vstToken, data, status, err);
+        const bool ok = performHttpDownload (url, sess.vstToken, data, audioExt, status, err);
 
-        juce::MessageManager::callAsync ([this, alive, ok, data, cachedFile, sampleKey, sample, err]()
+        juce::MessageManager::callAsync ([this, alive, ok, data, audioExt, sampleKey, sample, err]()
         {
             if (!*alive) return;
             if (!ok)
             {
-                updateStatusBanner ("Could not stream '" + sample.name + "': " + err, true);
+                audioProcessor.logDiagnostic ("BG-VAULT-402", "Sample Stream Failed",
+                                              "Could not stream sample audio from Google Drive (playing DSP synth preview instead).",
+                                              sample.name + " (" + sample.driveFileId + ") | " + err, true);
+                audioProcessor.playSynthesizedPreview (sample);
+                updateStatusBanner ("[BG-VAULT-402] Drive stream unavailable — playing Synth Preview for " + sample.name, true);
+                vaultSampleBox.repaint();
+                adminSampleBox.repaint();
                 return;
             }
+
+            const auto cachedFile = BeatGangstaRackAudioProcessor::getSampleCacheDir()
+                                        .getChildFile (sample.driveFileId + "." + audioExt);
             cachedFile.replaceWithData (data.getData(), data.getSize());
             if (!audioProcessor.playAudioFile (cachedFile, sampleKey))
             {
-                updateStatusBanner ("Audio decode error playing " + sample.name, true);
+                audioProcessor.logDiagnostic ("BG-VAULT-403", "Audio Decode Error",
+                                              "Downloaded audio bytes could not be decoded by the JUCE audio player.",
+                                              sample.name + " (." + audioExt + ") | bytes=" + juce::String ((int) data.getSize()), true);
+                audioProcessor.playSynthesizedPreview (sample);
+                updateStatusBanner ("[BG-VAULT-403] Format fallback: playing Synth Preview for " + sample.name, true);
+                vaultSampleBox.repaint();
+                adminSampleBox.repaint();
                 return;
             }
-            updateStatusBanner ("Playing: " + sample.name + " (" + sample.detectedKey + ")");
+            updateStatusBanner ("Playing Drive Audio: " + sample.name + " (" + sample.detectedKey + ")");
             vaultSampleBox.repaint();
             adminSampleBox.repaint();
         });
@@ -1589,6 +2375,7 @@ juce::Component* BeatGangstaRackAudioProcessorEditor::FolderListModel::refreshCo
     if (comp == nullptr)
     {
         comp = new FolderRowComp (
+            [this]() -> const beatgangsta::VstThemePalette& { return owner.getThemePalette(); },
             [this] (int r, bool en)
             {
                 owner.audioProcessor.setScanFolderEnabled (r, en);
@@ -1615,10 +2402,72 @@ juce::Component* BeatGangstaRackAudioProcessorEditor::GearListModel::refreshComp
 {
     auto* comp = dynamic_cast<GearRowComp*> (existing);
     if (comp == nullptr)
-        comp = new GearRowComp ([this] (int r) { owner.syncSinglePluginToBeatGangsta (r); });
+    {
+        comp = new GearRowComp (
+            [this]() -> const beatgangsta::VstThemePalette& { return owner.getThemePalette(); },
+            [this] (int r) { owner.syncSinglePluginToBeatGangsta (r); },
+            [this] (int r) { owner.openPluginInPresetCreator (r); });
+    }
     if (row >= 0 && row < (int) owner.filteredPlugins.size())
         comp->updateRow (row, owner.filteredPlugins[(size_t) row]);
     return comp;
+}
+
+int BeatGangstaRackAudioProcessorEditor::HostedParamModel::getNumRows()
+{
+    return (int) owner.filteredHostedParams.size();
+}
+
+juce::Component* BeatGangstaRackAudioProcessorEditor::HostedParamModel::refreshComponentForRow (
+    int row, bool, juce::Component* existing)
+{
+    auto* comp = dynamic_cast<HostedParamRowComp*> (existing);
+    if (comp == nullptr)
+    {
+        comp = new HostedParamRowComp (
+            [this]() -> const beatgangsta::VstThemePalette& { return owner.getThemePalette(); },
+            [this] (int paramIndex, float normVal)
+            {
+                owner.audioProcessor.setHostedParameterNormalized (paramIndex, normVal);
+            });
+    }
+    if (row >= 0 && row < (int) owner.filteredHostedParams.size())
+        comp->updateRow (owner.filteredHostedParams[(size_t) row]);
+    return comp;
+}
+
+int BeatGangstaRackAudioProcessorEditor::CapturedPresetModel::getNumRows()
+{
+    return (int) owner.capturedPresetsCache.size();
+}
+
+void BeatGangstaRackAudioProcessorEditor::CapturedPresetModel::paintListBoxItem (
+    int row, juce::Graphics& g, int w, int h, bool)
+{
+    if (row < 0 || row >= (int) owner.capturedPresetsCache.size()) return;
+    const auto& c = owner.capturedPresetsCache[(size_t) row];
+    const auto& pal = owner.getThemePalette();
+
+    auto area = juce::Rectangle<float> (3.0f, 2.0f, (float) (w - 6), (float) (h - 4));
+    g.setColour (pal.shellCard);
+    g.fillRoundedRectangle (area, 6.0f);
+    g.setColour (pal.border.withAlpha (0.7f));
+    g.drawRoundedRectangle (area, 6.0f, 1.0f);
+
+    g.setColour (pal.heading);
+    g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+    g.drawFittedText (c.presetName + c.presetExt, 10, 4, w - 98, 16, juce::Justification::centredLeft, 1);
+
+    g.setColour (pal.muted);
+    g.setFont (juce::FontOptions (10.0f));
+    g.drawFittedText (c.pluginName + "  (" + juce::String (c.paramCount) + " params)", 10, 20, w - 98, 14, juce::Justification::centredLeft, 1);
+
+    auto badge = juce::Rectangle<float> ((float) (w - 84), ((float) h - 18.0f) * 0.5f, 74.0f, 18.0f);
+    g.setColour (c.syncedToDrive ? pal.badgeSuccessBg : pal.badgeWarnBg);
+    g.fillRoundedRectangle (badge, 5.0f);
+    g.setColour (c.syncedToDrive ? pal.badgeSuccessFg : pal.badgeWarnFg);
+    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+    g.drawFittedText (c.syncedToDrive ? "DRIVE OK" : "LOCAL", badge.toNearestInt(), juce::Justification::centred, 1);
 }
 
 int BeatGangstaRackAudioProcessorEditor::VaultCategoryModel::getNumRows()
@@ -1631,25 +2480,26 @@ void BeatGangstaRackAudioProcessorEditor::VaultCategoryModel::paintListBoxItem (
 {
     if (row < 0 || row >= getNumRows()) return;
     const auto& cat = kVaultCategories[row];
+    const auto& pal = owner.getThemePalette();
     const bool active = (owner.activeVaultCategory == cat.key);
     const int cnt = (juce::String (cat.key) == "all")
         ? (int) owner.allVaultSamples.size()
         : (owner.vaultCategoryCounts.count (cat.key) ? owner.vaultCategoryCounts.at (cat.key) : 0);
 
     auto area = juce::Rectangle<float> (2.0f, 1.0f, (float) (w - 4), (float) (h - 2));
-    g.setColour (active ? juce::Colour (cat.colourHex).withAlpha (0.25f) : juce::Colours::transparentBlack);
-    g.fillRoundedRectangle (area, 5.0f);
+    g.setColour (active ? pal.primaryBtnBg : juce::Colours::transparentBlack);
+    g.fillRoundedRectangle (area, 6.0f);
     if (active)
     {
-        g.setColour (juce::Colour (cat.colourHex));
-        g.drawRoundedRectangle (area, 5.0f, 1.0f);
+        g.setColour (pal.accent);
+        g.drawRoundedRectangle (area, 6.0f, 1.0f);
     }
 
-    g.setColour (active ? juce::Colours::white : juce::Colours::lightgrey);
+    g.setColour (active ? pal.primaryBtnFg : pal.heading);
     g.setFont (juce::FontOptions (11.5f, active ? juce::Font::bold : juce::Font::plain));
     g.drawFittedText (cat.label, 8, 2, w - 46, h - 4, juce::Justification::centredLeft, 1);
 
-    g.setColour (juce::Colour (cat.colourHex));
+    g.setColour (active ? pal.primaryBtnFg : juce::Colour (cat.colourHex));
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
     g.drawFittedText (juce::String (cnt), w - 38, 2, 30, h - 4, juce::Justification::centredRight, 1);
 }
@@ -1676,12 +2526,14 @@ juce::Component* BeatGangstaRackAudioProcessorEditor::VaultSampleModel::refreshC
     auto* comp = dynamic_cast<SampleRowComp*> (existing);
     if (comp == nullptr)
     {
-        comp = new SampleRowComp ([this] (int r)
-        {
-            const auto& list = adminPane ? owner.selectedAdminUserSamples : owner.filteredVaultSamples;
-            if (r >= 0 && r < (int) list.size())
-                owner.auditionSample (list[(size_t) r]);
-        });
+        comp = new SampleRowComp (
+            [this]() -> const beatgangsta::VstThemePalette& { return owner.getThemePalette(); },
+            [this] (int r)
+            {
+                const auto& list = adminPane ? owner.selectedAdminUserSamples : owner.filteredVaultSamples;
+                if (r >= 0 && r < (int) list.size())
+                    owner.auditionSample (list[(size_t) r]);
+            });
     }
     const auto& list = adminPane ? owner.selectedAdminUserSamples : owner.filteredVaultSamples;
     if (row >= 0 && row < (int) list.size())
@@ -1703,22 +2555,23 @@ void BeatGangstaRackAudioProcessorEditor::AdminUserModel::paintListBoxItem (
 {
     if (row < 0 || row >= (int) owner.filteredAdminUsers.size()) return;
     const auto& u = owner.filteredAdminUsers[(size_t) row];
+    const auto& pal = owner.getThemePalette();
     const bool isSel = selected || (u.email == owner.selectedAdminUser.email && u.email.isNotEmpty());
 
     auto area = juce::Rectangle<float> (2.0f, 1.0f, (float) (w - 4), (float) (h - 2));
-    g.setColour (isSel ? kGold.withAlpha (0.18f) : kCardDark);
-    g.fillRoundedRectangle (area, 5.0f);
+    g.setColour (isSel ? pal.accent.withAlpha (0.18f) : pal.innerCard);
+    g.fillRoundedRectangle (area, 6.0f);
     if (isSel)
     {
-        g.setColour (kGold);
-        g.drawRoundedRectangle (area, 5.0f, 1.0f);
+        g.setColour (pal.accent);
+        g.drawRoundedRectangle (area, 6.0f, 1.0f);
     }
 
-    g.setColour (juce::Colours::white);
+    g.setColour (pal.heading);
     g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
     g.drawFittedText (u.email, 8, 4, w - 16, 17, juce::Justification::centredLeft, 1);
 
-    g.setColour (kTextMuted);
+    g.setColour (pal.muted);
     g.setFont (juce::FontOptions (10.5f));
     g.drawFittedText (juce::String (u.vaultCount) + " Samples  |  " + juce::String (u.gearCount)
                           + " Gear  |  " + juce::String (u.credits) + " Cr",
@@ -1735,64 +2588,144 @@ void BeatGangstaRackAudioProcessorEditor::AdminUserModel::listBoxItemClicked (in
 }
 
 // ============================================================================
-// Paint & Layout
+// Paint & Layout (BeatGangsta Web App Clone)
 // ============================================================================
 void BeatGangstaRackAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (kBgDark);
+    g.fillAll (themePalette.canvasBg);
 
-    // Top Studio Header Bar
-    g.setColour (juce::Colour (0xff030e0a));
-    g.fillRect (0, 0, getWidth(), 64);
-    g.setColour (kBorderDark);
-    g.drawLine (0.0f, 64.0f, (float) getWidth(), 64.0f, 1.0f);
+    // Top Studio Header Bar (cloning beatgangsta.com Header)
+    g.setColour (themePalette.headerBg);
+    g.fillRect (0, 0, getWidth(), 68);
+    g.setColour (themePalette.border);
+    g.drawLine (0.0f, 68.0f, (float) getWidth(), 68.0f, 1.0f);
 
-    // Embedded Default BeatGangsta Mascot PNG
+    // BeatGangsta Mascot PNG
     if (mascotImage.isValid())
-    {
-        g.drawImageWithin (mascotImage, 12, 8, 48, 48, juce::RectanglePlacement::centred);
-    }
+        g.drawImageWithin (mascotImage, 12, 10, 48, 48, juce::RectanglePlacement::centred);
+
+    // Exact Mixed-Case Brand Lockup: "BeatGangsta" + "COLDESTCONCEPT"
+    g.setColour (themePalette.heading);
+    g.setFont (juce::FontOptions (21.5f, juce::Font::bold));
+    g.drawText ("BeatGangsta", 68, 7, 190, 24, juce::Justification::centredLeft, false);
+
+    juce::Colour conceptCol = themePalette.subtext;
+    if (currentTheme == beatgangsta::VstTheme::CrazyBird)       conceptCol = juce::Colour (0xffef4444);
+    else if (currentTheme == beatgangsta::VstTheme::HustleTime) conceptCol = juce::Colour (0xffeab308);
+    else if (currentTheme == beatgangsta::VstTheme::ChefMode)   conceptCol = juce::Colour (0xffea580c);
+    else                                                        conceptCol = juce::Colour (0xff0369a1);
+
+    g.setColour (conceptCol);
+    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+    g.drawText ("C O L D E S T C O N C E P T", 68, 30, 220, 12, juce::Justification::centredLeft, false);
 
     // Nav Bar backdrop
-    g.setColour (kPanelDark.withAlpha (0.65f));
-    g.fillRect (0, 64, getWidth(), 36);
-    g.setColour (kBorderDark);
-    g.drawLine (0.0f, 100.0f, (float) getWidth(), 100.0f, 1.0f);
+    g.setColour (themePalette.shellCard.withAlpha (0.85f));
+    g.fillRect (0, 68, getWidth(), 38);
+    g.setColour (themePalette.border);
+    g.drawLine (0.0f, 106.0f, (float) getWidth(), 106.0f, 1.0f);
 
-    // Footer bar
-    g.setColour (juce::Colour (0xff030e0a));
-    g.fillRect (0, getHeight() - 32, getWidth(), 32);
-    g.setColour (kBorderDark);
-    g.drawLine (0.0f, (float) (getHeight() - 32), (float) getWidth(), (float) (getHeight() - 32), 1.0f);
+    // Visual 2-Pass Scan Progress Card (Tab 1 when scanning)
+    if (currentTab == ActiveTab::GearRack && audioProcessor.isScanning())
+    {
+        const int cardX = 14;
+        const int cardY = 152;
+        const int cardW = getWidth() - 28;
+        const int cardH = 60;
 
-    // Tab 3 Hosted Slots Visual Cards
+        auto card = juce::Rectangle<float> ((float) cardX, (float) cardY, (float) cardW, (float) cardH);
+        g.setColour (themePalette.elevatedCard);
+        g.fillRoundedRectangle (card, 10.0f);
+        g.setColour (themePalette.accent.withAlpha (0.7f));
+        g.drawRoundedRectangle (card, 10.0f, 1.2f);
+
+        const int phase = audioProcessor.getScanPhase();
+        const int cur = audioProcessor.getScanCurrentIndex();
+        const int tot = juce::jmax (1, audioProcessor.getScanTotalCount());
+        const float pct = juce::jlimit (0.0f, 1.0f, (float) cur / (float) tot);
+        const auto curFile = juce::File (audioProcessor.getCurrentScanningFile()).getFileName();
+        const int sec = (int) (audioProcessor.getCurrentScanFileElapsedMs() / 1000);
+
+        // Phase pill
+        auto phasePill = juce::Rectangle<float> ((float) (cardX + 10), (float) (cardY + 8), 162.0f, 20.0f);
+        g.setColour (themePalette.primaryBtnBg.withAlpha (0.16f));
+        g.fillRoundedRectangle (phasePill, 6.0f);
+        g.setColour (themePalette.accent);
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        g.drawFittedText (phase == 2 ? "PASS 2/2: LEARN PARAMS" : "PASS 1/2: DISCOVER VST3",
+                          phasePill.toNearestInt(), juce::Justification::centred, 1);
+
+        // Current file & counter
+        g.setColour (themePalette.heading);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        juce::String fileText = curFile.isNotEmpty() ? curFile : "Scanning...";
+        if (sec >= 1) fileText << "  (" << juce::String (sec) << "s)";
+        g.drawFittedText (fileText, cardX + 180, cardY + 8, cardW - 390, 20, juce::Justification::centredLeft, 1);
+
+        g.setColour (themePalette.subtext);
+        g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        g.drawFittedText ("[" + juce::String (cur) + " / " + juce::String (tot) + "]  "
+                              + juce::String (juce::roundToInt (pct * 100.0f)) + "%",
+                          cardX + cardW - 210, cardY + 8, 92, 20, juce::Justification::centredRight, 1);
+
+        // Progress Bar Track
+        auto track = juce::Rectangle<float> ((float) (cardX + 10), (float) (cardY + 36), (float) (cardW - 130), 12.0f);
+        g.setColour (themePalette.barBg);
+        g.fillRoundedRectangle (track, 6.0f);
+        if (pct > 0.0f)
+        {
+            auto fill = track.withWidth (track.getWidth() * pct);
+            juce::ColourGradient grad (themePalette.barFillStart, fill.getX(), fill.getCentreY(),
+                                       themePalette.barFillEnd, fill.getRight(), fill.getCentreY(), false);
+            g.setGradientFill (grad);
+            g.fillRoundedRectangle (fill, 6.0f);
+        }
+    }
+
+    // Tab 2 Right Pane Header for Captured Presets
+    if (currentTab == ActiveTab::PresetCreator)
+    {
+        const int rightW = juce::jmax (240, (getWidth() - 28) * 38 / 100);
+        const int rightX = getWidth() - 14 - rightW;
+        g.setColour (themePalette.heading);
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText ("Captured Presets (.vst3preset / .ffp)", rightX + 2, 210, rightW - 4, 20, juce::Justification::centredLeft, false);
+    }
+
+    // Tab 4 Hosted Slots Visual Cards
     if (currentTab == ActiveTab::Chains)
     {
-        int y = 186;
+        int y = 194;
         const auto slots = audioProcessor.getRackSlots();
         if (slots.empty())
         {
-            g.setColour (kTextMuted);
+            g.setColour (themePalette.muted);
             g.setFont (juce::FontOptions (13.0f));
-            g.drawFittedText ("No .bgchain loaded yet. Export any Studio Session MIDI ZIP and load its .bgchain preset bundle here.",
+            g.drawFittedText ("No .bgchain loaded yet. Export any Studio Session MIDI ZIP and load its .bgchain multi-plugin preset bundle here.",
                               24, y + 20, getWidth() - 48, 40, juce::Justification::centred, 2);
         }
         else
         {
             for (const auto& slot : slots)
             {
-                g.setColour (kPanelDark);
-                g.fillRoundedRectangle (20.0f, (float) y, (float) (getWidth() - 40), 34.0f, 6.0f);
-                g.setColour (kBorderDark);
-                g.drawRoundedRectangle (20.0f, (float) y, (float) (getWidth() - 40), 34.0f, 6.0f, 1.0f);
-                g.setColour (juce::Colours::white);
+                g.setColour (themePalette.shellCard);
+                g.fillRoundedRectangle (20.0f, (float) y, (float) (getWidth() - 40), 36.0f, 8.0f);
+                g.setColour (themePalette.border);
+                g.drawRoundedRectangle (20.0f, (float) y, (float) (getWidth() - 40), 36.0f, 8.0f, 1.0f);
+                g.setColour (themePalette.heading);
                 g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
                 g.drawFittedText (slot.pluginName + "  (" + slot.paramSummary.joinIntoString (", ") + ")",
-                                  30, y + 6, getWidth() - 60, 22, juce::Justification::centredLeft, 1);
-                y += 40;
+                                  30, y + 7, getWidth() - 60, 22, juce::Justification::centredLeft, 1);
+                y += 42;
             }
         }
     }
+
+    // Footer bar
+    g.setColour (themePalette.headerBg);
+    g.fillRect (0, getHeight() - 34, getWidth(), 34);
+    g.setColour (themePalette.border);
+    g.drawLine (0.0f, (float) (getHeight() - 34), (float) getWidth(), (float) (getHeight() - 34), 1.0f);
 }
 
 void BeatGangstaRackAudioProcessorEditor::resized()
@@ -1802,31 +2735,39 @@ void BeatGangstaRackAudioProcessorEditor::resized()
     const bool signedIn = audioProcessor.getSessionState().vstToken.isNotEmpty();
 
     // Header
-    brandTitleLabel.setBounds (68, 8, 220, 24);
-    userBadgeLabel.setBounds  (68, 34, 340, 20);
+    userBadgeLabel.setBounds (68, 44, 290, 18);
 
+    int rightCursor = w - 12;
     if (signedIn)
     {
-        signOutBtn.setBounds (w - 86, 16, 74, 28);
-        serverUrlEditor.setBounds (w - 280, 18, 186, 24);
+        signOutBtn.setBounds (rightCursor - 74, 18, 74, 28);
+        rightCursor -= 80;
     }
     else
     {
-        googleSignInBtn.setBounds (w - 156, 16, 144, 28);
-        pasteTokenBtn.setBounds   (w - 224, 16, 60, 28);
-        serverUrlEditor.setBounds (w - 400, 18, 168, 24);
+        googleSignInBtn.setBounds (rightCursor - 144, 18, 144, 28);
+        rightCursor -= 150;
+        pasteTokenBtn.setBounds (rightCursor - 58, 18, 58, 28);
+        rightCursor -= 64;
     }
+
+    themeSelectorBox.setBounds (rightCursor - 122, 18, 118, 28);
+    rightCursor -= 128;
+
+    const int urlW = juce::jlimit (120, 190, rightCursor - 365);
+    serverUrlEditor.setBounds (rightCursor - urlW, 20, urlW, 24);
 
     // Navigation Tabs
     int tx = 14;
-    tabGearBtn.setBounds   (tx, 69, 134, 26); tx += 140;
-    tabVaultBtn.setBounds  (tx, 69, 114, 26); tx += 120;
-    tabChainsBtn.setBounds (tx, 69, 114, 26); tx += 120;
+    tabGearBtn.setBounds   (tx, 73, 134, 28); tx += 140;
+    tabPresetBtn.setBounds (tx, 73, 120, 28); tx += 126;
+    tabVaultBtn.setBounds  (tx, 73, 112, 28); tx += 118;
+    tabChainsBtn.setBounds (tx, 73, 112, 28); tx += 118;
     if (tabAdminBtn.isVisible())
-        tabAdminBtn.setBounds (tx, 69, 120, 26);
+        tabAdminBtn.setBounds (tx, 73, 114, 28);
 
-    // Content Bounds
-    auto content = juce::Rectangle<int> (14, 108, w - 28, h - 146);
+    const int diagHeight = diagnosticsDrawerOpen ? 168 : 0;
+    auto content = juce::Rectangle<int> (14, 114, w - 28, h - 154 - diagHeight);
 
     // Tab 1: Gear Rack & Scanner
     if (currentTab == ActiveTab::GearRack)
@@ -1839,7 +2780,15 @@ void BeatGangstaRackAudioProcessorEditor::resized()
         toggleFoldersBtn.setBounds (topBar.removeFromLeft (104));
         syncAllBtn.setBounds (topBar.removeFromRight (146));
 
-        content.removeFromTop (6);
+        content.removeFromTop (8);
+
+        if (audioProcessor.isScanning())
+        {
+            auto progRect = content.removeFromTop (60);
+            skipPluginBtn.setBounds (progRect.getRight() - 108, progRect.getBottom() - 32, 98, 24);
+            content.removeFromTop (8);
+        }
+
         if (folderDrawerOpen)
         {
             auto drawer = content.removeFromTop (110);
@@ -1862,11 +2811,44 @@ void BeatGangstaRackAudioProcessorEditor::resized()
         content.removeFromTop (6);
         gearListBox.setBounds (content);
     }
-    // Tab 2: Drum Vault
+    // Tab 2: Preset Creator
+    else if (currentTab == ActiveTab::PresetCreator)
+    {
+        auto row1 = content.removeFromTop (30);
+        openNativeGuiBtn.setBounds (row1.removeFromRight (136));
+        row1.removeFromRight (6);
+        refreshParamsBtn.setBounds (row1.removeFromRight (120));
+        row1.removeFromRight (6);
+        loadPresetPluginBtn.setBounds (row1.removeFromRight (92));
+        row1.removeFromRight (6);
+        presetPluginSelector.setBounds (row1);
+
+        content.removeFromTop (6);
+        auto row2 = content.removeFromTop (30);
+        captureAndSyncBtn.setBounds (row2.removeFromRight (174));
+        row2.removeFromRight (8);
+        presetNameEditor.setBounds (row2);
+
+        content.removeFromTop (4);
+        presetHostSummaryLabel.setBounds (content.removeFromTop (20));
+        content.removeFromTop (6);
+
+        const int rightW = juce::jmax (240, content.getWidth() * 38 / 100);
+        auto rightPane = content.removeFromRight (rightW);
+        content.removeFromRight (10);
+
+        paramSearchEditor.setBounds (content.removeFromTop (26));
+        content.removeFromTop (6);
+        hostedParamBox.setBounds (content);
+
+        rightPane.removeFromTop (24); // space for header text in paint()
+        capturedPresetBox.setBounds (rightPane);
+    }
+    // Tab 3: Drum Vault
     else if (currentTab == ActiveTab::DrumVault)
     {
         auto topBar = content.removeFromTop (30);
-        refreshVaultBtn.setBounds (topBar.removeFromLeft (178));
+        refreshVaultBtn.setBounds (topBar.removeFromLeft (182));
         topBar.removeFromLeft (8);
         uploadOneShotsBtn.setBounds (topBar.removeFromLeft (162));
         topBar.removeFromLeft (10);
@@ -1880,14 +2862,14 @@ void BeatGangstaRackAudioProcessorEditor::resized()
         content.removeFromLeft (8);
         vaultSampleBox.setBounds (content);
     }
-    // Tab 3: Chains
+    // Tab 4: Chains
     else if (currentTab == ActiveTab::Chains)
     {
         loadChainBtn.setBounds (content.removeFromTop (34).removeFromLeft (240));
         content.removeFromTop (8);
         chainTitleLabel.setBounds (content.removeFromTop (24));
     }
-    // Tab 4: Admin Users & Sample Inspector
+    // Tab 5: Admin Users
     else if (currentTab == ActiveTab::Admin)
     {
         auto topBar = content.removeFromTop (28);
@@ -1903,5 +2885,21 @@ void BeatGangstaRackAudioProcessorEditor::resized()
         adminSampleBox.setBounds (content);
     }
 
-    statusLabel.setBounds (14, h - 28, w - 28, 22);
+    if (diagnosticsDrawerOpen)
+    {
+        auto diagBox = juce::Rectangle<int> (14, h - 36 - diagHeight + 4, w - 28, diagHeight - 8);
+        auto diagControls = diagBox.removeFromTop (24);
+        clearLogsBtn.setBounds (diagControls.removeFromRight (88));
+        diagControls.removeFromRight (6);
+        clearQuarantineBtn.setBounds (diagControls.removeFromRight (106));
+        diagBox.removeFromTop (4);
+        diagnosticsEditor.setBounds (diagBox);
+    }
+
+    auto footer = juce::Rectangle<int> (14, h - 29, w - 28, 22);
+    toggleLogsBtn.setBounds (footer.removeFromRight (86));
+    footer.removeFromRight (6);
+    copyErrorBtn.setBounds (footer.removeFromRight (90));
+    footer.removeFromRight (8);
+    statusLabel.setBounds (footer);
 }

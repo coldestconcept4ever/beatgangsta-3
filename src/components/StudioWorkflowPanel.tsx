@@ -23,6 +23,7 @@ import {
   generatePresetPowerShellScript,
   generatePresetShellScript,
   buildBgChainSlots,
+  buildRecipePresetFiles,
   parseGearPresetMapJson,
   ProQ3BandSpec,
 } from '../utils/presetBinaryEngine';
@@ -840,10 +841,23 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
       DynI: 1.0,
     });
 
-    const presetFiles = [
-      { fileName: 'BG_Master_SideHPF115_ProQ3.ffp', bytes: masterFfpBytes },
-      { fileName: 'BG_Vocal_Pocket_ProQ3.ffp', bytes: vocalFfpBytes },
-      { fileName: 'BG_ChannelTrim_SSL9000J.vst3preset', bytes: sslPresetBytes },
+    const activeRecipeForChain = activeSession.recipe || buildDeterministicStudioRecipe(activeSession, matchedKit, userPlugins);
+    const collectedChainPlugins = [
+      ...(activeRecipeForChain.instruments || []).flatMap((inst) =>
+        (inst.fxPlugins || []).map((fx) => ({ ...fx, trackName: inst.name }))
+      ),
+      ...(activeRecipeForChain.masterPlugins || []).map((mp) => ({ ...mp, trackName: 'Master' })),
+    ];
+
+    const dynamicRecipePresets = buildRecipePresetFiles(collectedChainPlugins, learnedSchemas);
+    const hasCustomMasterFfp = dynamicRecipePresets.some((p) => p.fileName.toLowerCase().includes('master') && p.fileName.endsWith('.ffp'));
+    const hasCustomSsl = dynamicRecipePresets.some((p) => p.fileName.toLowerCase().includes('ssl9000j'));
+
+    const presetFiles: Array<{ fileName: string; pluginName?: string; bytes: Uint8Array }> = [
+      ...dynamicRecipePresets,
+      ...(hasCustomMasterFfp ? [] : [{ fileName: 'BG_Master_SideHPF115_ProQ3.ffp', pluginName: 'FabFilter Pro-Q 3', bytes: masterFfpBytes }]),
+      { fileName: 'BG_Vocal_Pocket_ProQ3.ffp', pluginName: 'FabFilter Pro-Q 3', bytes: vocalFfpBytes },
+      ...(hasCustomSsl ? [] : [{ fileName: 'BG_ChannelTrim_SSL9000J.vst3preset', pluginName: 'bx_console SSL 9000 J', bytes: sslPresetBytes }]),
     ];
 
     const b64List = presetFiles.map((f) => ({
@@ -853,11 +867,6 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
     const psScript = generatePresetPowerShellScript(presetTargetDir, b64List);
     const shScript = generatePresetShellScript(presetTargetDir, b64List);
 
-    const activeRecipeForChain = activeSession.recipe || buildDeterministicStudioRecipe(activeSession, matchedKit, userPlugins);
-    const collectedChainPlugins = [
-      ...(activeRecipeForChain.instruments || []).flatMap((inst) => inst.fxPlugins || []),
-      ...(activeRecipeForChain.masterPlugins || []),
-    ];
     const slots = buildBgChainSlots(collectedChainPlugins, learnedSchemas);
 
     const bgChainJson = {
@@ -1114,7 +1123,9 @@ export const StudioWorkflowPanel: React.FC<StudioWorkflowPanelProps> = ({
           scannedPlugins,
           presetFiles: presetFiles.map((pf) => ({
             fileName: pf.fileName,
-            pluginName: pf.fileName.includes('SSL') ? 'bx_console SSL 9000 J' : 'FabFilter Pro-Q 3',
+            pluginName:
+              (pf as any).pluginName ||
+              (pf.fileName.includes('SSL') ? 'bx_console SSL 9000 J' : 'FabFilter Pro-Q 3'),
             uploadedAt: new Date().toISOString(),
           })),
         },

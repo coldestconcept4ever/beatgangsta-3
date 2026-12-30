@@ -3,7 +3,7 @@ if(APPLE)
   set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build macOS Universal Binary" FORCE)
 endif()
 
-project(BeatGangstaRack VERSION 2.0.0)
+project(BeatGangstaRack VERSION 2.1.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,6 +57,7 @@ target_sources(BeatGangstaRack
     Source/PluginEditor.h
     Source/PluginDataModels.h
     Source/OneShotAnalyzer.h
+    Source/SteinbergPresetWriter.h
 )
 
 target_compile_definitions(BeatGangstaRack

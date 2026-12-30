@@ -13,7 +13,14 @@ import { getSpecificMixHelp, getGangstaVoxRecipe } from '../services/geminiServi
 import { MidiDraggableButton } from './MidiDraggableButton';
 import { isMidiCapable, getBeats, generateDrumMidiBaseData, generateMidiTrack, getFullSongArrangement } from '../utils/midiGenerator';
 import MidiWriter from 'midi-writer-js';
-import { generateAllMidiZip } from '../utils/exportAllMidi';
+import { generateAllMidiZip, StudioMidiZipBundle } from '../utils/exportAllMidi';
+import {
+  buildBgChainSlots,
+  buildRecipePresetFiles,
+  generatePresetPowerShellScript,
+  generatePresetShellScript,
+  uint8ToBase64,
+} from '../utils/presetBinaryEngine';
 import { generateDawProjectFromBeatRecipe } from '../utils/dawprojectUtils';
 import { stopMidiPreview } from '../utils/midiPlayer';
 import { ErrorModal } from './ErrorModal';
@@ -897,9 +904,53 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
     try {
       setIsDownloadingAll(true);
       setZipProgress(0);
-      const zipBlob = await generateAllMidiZip(recipe, dawType, stemWavs || undefined, (pct) => {
-        setZipProgress(pct);
-      });
+
+      let learnedSchemas: any[] = [];
+      try {
+        const sRes = await fetch('/api/presets/schemas');
+        if (sRes.ok) {
+          const sJson = await sRes.json();
+          if (Array.isArray(sJson?.schemas)) learnedSchemas = sJson.schemas;
+        }
+      } catch {}
+
+      const collectedChainPlugins = [
+        ...(recipe.instruments || []).flatMap((inst) =>
+          (inst.fxPlugins || []).map((fx) => ({ ...fx, trackName: inst.name }))
+        ),
+        ...(recipe.masterPlugins || []).map((mp) => ({ ...mp, trackName: 'Master' })),
+      ];
+      const presetFiles = buildRecipePresetFiles(collectedChainPlugins, learnedSchemas);
+      const b64List = presetFiles.map((f) => ({
+        relativeName: f.fileName,
+        base64: uint8ToBase64(f.bytes),
+      }));
+
+      const studioBundle: StudioMidiZipBundle | undefined =
+        presetFiles.length > 0 || collectedChainPlugins.length > 0
+          ? {
+              sessionTitle: recipe.title,
+              presetFiles: presetFiles.map((f) => ({ fileName: f.fileName, bytes: f.bytes })),
+              bgChainJson: {
+                schemaVersion: 1,
+                sessionTitle: recipe.title,
+                bpm: recipe.bpm,
+                slots: buildBgChainSlots(collectedChainPlugins, learnedSchemas),
+              },
+              powerShellScript: generatePresetPowerShellScript('', b64List),
+              shellScript: generatePresetShellScript('', b64List),
+            }
+          : undefined;
+
+      const zipBlob = await generateAllMidiZip(
+        recipe,
+        dawType,
+        stemWavs || undefined,
+        (pct) => {
+          setZipProgress(pct);
+        },
+        studioBundle
+      );
       const downloadUrl = URL.createObjectURL(zipBlob);
       const link = document.createElement('a');
       link.href = downloadUrl;

@@ -406,10 +406,14 @@ async function initDb() {
           preset_ext TEXT NOT NULL,
           param_count INTEGER NOT NULL DEFAULT 0,
           parameters_json TEXT NOT NULL,
+          template_b64 TEXT,
+          plugin_version TEXT,
           drive_file_id TEXT,
           updated_at INTEGER NOT NULL
         )
       `);
+      await client.execute(`ALTER TABLE plugin_preset_schemas ADD COLUMN template_b64 TEXT`).catch(() => {});
+      await client.execute(`ALTER TABLE plugin_preset_schemas ADD COLUMN plugin_version TEXT`).catch(() => {});
 
       await client.execute(`
         CREATE TABLE IF NOT EXISTS vst_sessions (
@@ -990,15 +994,40 @@ app.post("/api/vault/sync", async (req, res) => {
       return res.status(403).json({ error: "Forbidden: You can only sync your own Sample Vault." });
     }
 
-    const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map((s: any) => ({
-      ...sanitizeVaultSample(s),
-      source: s?.source || 'user_upload',
-    })).filter((s: any) => s.name) : [];
+    const existingEntry = userVaultMemoryStore[emailKey] || (await loadVaultFromDb(emailKey));
+    const existingById = new Map<string, any>();
+    const existingByKey = new Map<string, any>();
+    for (const prev of existingEntry?.samples || []) {
+      if (prev?.id && prev?.driveFileId) existingById.set(String(prev.id), prev);
+      if (prev?.name && prev?.driveFileId) {
+        existingByKey.set(`${String(prev.category || '').toLowerCase()}::${String(prev.name).toLowerCase()}`, prev);
+        existingByKey.set(`name::${String(prev.name).toLowerCase()}`, prev);
+      }
+    }
+
+    const cleanSamples = Array.isArray(vaultSamples) ? vaultSamples.map((s: any) => {
+      const sanitized = sanitizeVaultSample(s);
+      if (!sanitized.driveFileId && sanitized.name) {
+        const match =
+          (sanitized.id ? existingById.get(String(sanitized.id)) : null) ||
+          existingByKey.get(`${String(sanitized.category || '').toLowerCase()}::${sanitized.name.toLowerCase()}`) ||
+          existingByKey.get(`name::${sanitized.name.toLowerCase()}`);
+        if (match?.driveFileId) {
+          sanitized.driveFileId = match.driveFileId;
+          sanitized.driveFolderId = sanitized.driveFolderId || match.driveFolderId;
+          sanitized.source = match.source || 'google_drive';
+        }
+      }
+      return {
+        ...sanitized,
+        source: sanitized.driveFileId ? (sanitized.source || 'google_drive') : (s?.source || 'user_upload'),
+      };
+    }).filter((s: any) => s.name) : [];
     const cleanGear = Array.isArray(gearRack) ? gearRack.map(sanitizeVaultGear).filter((g: any) => g.name) : [];
 
     const entry: StoredVaultEntry = {
       userEmail: effectiveEmailRaw,
-      folderId: typeof folderId === 'string' && folderId.trim() ? folderId.trim() : undefined,
+      folderId: (typeof folderId === 'string' && folderId.trim()) ? folderId.trim() : existingEntry?.folderId,
       samples: cleanSamples,
       gearRack: cleanGear,
       updatedAt: Date.now()
@@ -2794,6 +2823,8 @@ app.get("/api/presets/schemas", async (req, res) => {
       presetExt: String(r.preset_ext),
       paramCount: Number(r.param_count || 0),
       parameters: JSON.parse(String(r.parameters_json || "[]")),
+      templateB64: r.template_b64 ? String(r.template_b64) : undefined,
+      pluginVersion: r.plugin_version ? String(r.plugin_version) : undefined,
       driveFileId: r.drive_file_id ? String(r.drive_file_id) : undefined,
       updatedAt: Number(r.updated_at || Date.now()),
     }));
@@ -2822,6 +2853,7 @@ app.post("/api/presets/schemas", async (req, res) => {
       const cleanB64 = String(binaryBase64).includes(",") ? String(binaryBase64).split(",")[1] : String(binaryBase64);
       const bin = Buffer.from(cleanB64, "base64");
       const parsed = inspectPresetBinary(new Uint8Array(bin), String(fileName));
+      (parsed as any).templateB64 = cleanB64;
       records.push(parsed);
     } else {
       return res.status(400).json({ error: "Provide either (fileName + binaryBase64) or scanned schemas array" });
@@ -2832,8 +2864,8 @@ app.post("/api/presets/schemas", async (req, res) => {
       const recId = `${ownerEmail}::${(rec.vst3Cid || rec.pluginName).toLowerCase().replace(/[^a-z0-9_]+/g, "_")}`;
       await getDb().execute({
         sql: `
-          INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, drive_file_id, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, template_b64, plugin_version, drive_file_id, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             plugin_name = excluded.plugin_name,
             vendor = excluded.vendor,
@@ -2841,6 +2873,8 @@ app.post("/api/presets/schemas", async (req, res) => {
             preset_ext = excluded.preset_ext,
             param_count = excluded.param_count,
             parameters_json = excluded.parameters_json,
+            template_b64 = COALESCE(excluded.template_b64, plugin_preset_schemas.template_b64),
+            plugin_version = COALESCE(excluded.plugin_version, plugin_preset_schemas.plugin_version),
             drive_file_id = COALESCE(excluded.drive_file_id, plugin_preset_schemas.drive_file_id),
             updated_at = excluded.updated_at
         `,
@@ -2853,6 +2887,8 @@ app.post("/api/presets/schemas", async (req, res) => {
           rec.presetExt || ".vst3preset",
           Number(rec.paramCount || (rec.parameters?.length || 0)),
           JSON.stringify(rec.parameters || []),
+          rec.templateB64 || null,
+          rec.pluginVersion || null,
           rec.driveFileId || driveFileId || null,
           now
         ]

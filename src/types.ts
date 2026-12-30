@@ -678,9 +678,17 @@ export interface PluginPresetSchemaRecord {
   pluginName: string;
   vendor?: string;
   vst3Cid?: string;
+  pluginVersion?: string;
   presetExt: '.ffp' | '.vst3preset' | '.vstpreset' | '.bgchain';
   paramCount: number;
-  parameters: { id: string; name: string; defaultValue: number }[];
+  parameters: {
+    id: string;
+    name: string;
+    defaultValue: number;
+    index?: number;
+    label?: string;
+    steps?: number;
+  }[];
   templateB64?: string;
   driveFileId?: string;
   driveFolderId?: string;

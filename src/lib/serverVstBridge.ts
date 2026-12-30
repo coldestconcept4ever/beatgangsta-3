@@ -194,33 +194,36 @@ async function fetchDriveVaultItems(
     }
   }
 
-  // Also scan category subfolders directly so files added externally or via Drive folder appear immediately
-  const subRes = await driveJsonFetch(
-    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
-      `'${rootId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
-    )}&fields=files(id,name)&pageSize=100`,
-    accessToken
-  );
-
+  // Also scan category subfolders directly (paginated) so all files (>500 per folder) appear and reconcile
   const byDriveId = new Map<string, any>();
   for (const it of indexItems) {
     if (it?.driveFileId) byDriveId.set(String(it.driveFileId), it);
   }
 
   const audioExtRe = /\.(wav|mp3|aif|aiff|flac|m4a|ogg|aac|opus)$/i;
-  if (subRes.ok) {
+  const folders: any[] = [];
+  let folderPageToken = "";
+  do {
+    const subUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+      `'${rootId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+    )}&fields=nextPageToken,files(id,name)&pageSize=200${folderPageToken ? `&pageToken=${encodeURIComponent(folderPageToken)}` : ""}`;
+    const subRes = await driveJsonFetch(subUrl, accessToken);
+    if (!subRes.ok) break;
     const subData: any = await subRes.json();
-    const folders: any[] = subData.files || [];
-    for (const folder of folders) {
-      const folderCat =
-        FOLDER_NAME_TO_CATEGORY[String(folder.name || "").toLowerCase()] || undefined;
-      const filesRes = await driveJsonFetch(
-        `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
-          `'${folder.id}' in parents and trashed = false`
-        )}&fields=files(id,name,mimeType,size,description,createdTime)&pageSize=500`,
-        accessToken
-      );
-      if (!filesRes.ok) continue;
+    if (Array.isArray(subData.files)) folders.push(...subData.files);
+    folderPageToken = subData.nextPageToken ? String(subData.nextPageToken) : "";
+  } while (folderPageToken);
+
+  for (const folder of folders) {
+    const folderCat =
+      FOLDER_NAME_TO_CATEGORY[String(folder.name || "").toLowerCase()] || undefined;
+    let filePageToken = "";
+    do {
+      const filesUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+        `'${folder.id}' in parents and trashed = false`
+      )}&fields=nextPageToken,files(id,name,mimeType,size,description,createdTime)&pageSize=1000${filePageToken ? `&pageToken=${encodeURIComponent(filePageToken)}` : ""}`;
+      const filesRes = await driveJsonFetch(filesUrl, accessToken);
+      if (!filesRes.ok) break;
       const filesData: any = await filesRes.json();
       for (const f of filesData.files || []) {
         const fname = String(f.name || "");
@@ -260,7 +263,8 @@ async function fetchDriveVaultItems(
         indexItems.push(item);
         byDriveId.set(fid, item);
       }
-    }
+      filePageToken = filesData.nextPageToken ? String(filesData.nextPageToken) : "";
+    } while (filePageToken);
   }
 
   return { folderId: rootId, items: indexItems };
@@ -540,7 +544,7 @@ export function registerVstBridgeRoutes(app: Express, deps: VstBridgeDeps) {
       }
 
       const schemaRows = await db.execute({
-        sql: `SELECT plugin_name, vendor, vst3_cid, preset_ext, param_count FROM plugin_preset_schemas WHERE LOWER(owner_email) = LOWER(?)`,
+        sql: `SELECT plugin_name, vendor, vst3_cid, preset_ext, param_count, plugin_version, CASE WHEN template_b64 IS NOT NULL AND template_b64 != '' THEN 1 ELSE 0 END AS has_template FROM plugin_preset_schemas WHERE LOWER(owner_email) = LOWER(?)`,
         args: [vst.email],
       });
 
@@ -552,6 +556,8 @@ export function registerVstBridgeRoutes(app: Express, deps: VstBridgeDeps) {
           vst3Cid: String(r.vst3_cid || ""),
           presetExt: String(r.preset_ext || ".vst3preset"),
           paramCount: Number(r.param_count || 0),
+          pluginVersion: r.plugin_version ? String(r.plugin_version) : "",
+          hasTemplate: Boolean(Number(r.has_template || 0)),
         })),
       });
     } catch (err: any) {
@@ -578,6 +584,8 @@ export function registerVstBridgeRoutes(app: Express, deps: VstBridgeDeps) {
         categoryHint: String(p?.category || "").trim(),
         format: String(p?.format || "VST3").trim(),
         vst3Cid: String(p?.uid || p?.vst3Cid || "").trim(),
+        presetExt: String(p?.presetExt || "").trim(),
+        templateB64: typeof p?.templateB64 === "string" ? p.templateB64.trim() : "",
         scannedParameters: Array.isArray(p?.parameters) ? p.parameters : [],
       })).filter((p: any) => p.name.length > 0);
 
@@ -816,18 +824,25 @@ CRITICAL RULES:
           ],
         });
 
-        if (input.scannedParameters.length > 0) {
+        if (input.scannedParameters.length > 0 || input.templateB64 || input.vst3Cid) {
           const schemaId = `${vst.email.toLowerCase()}::${(input.vst3Cid || input.name).toLowerCase().replace(/[^a-z0-9_]+/g, "_")}`;
+          const lowerPlg = input.name.toLowerCase();
+          const detectedExt =
+            input.presetExt ||
+            (lowerPlg.includes("pro-q") || lowerPlg.includes("fabfilter") ? ".ffp" : ".vst3preset");
           await db.execute({
             sql: `
-              INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, template_b64, plugin_version, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(id) DO UPDATE SET
                 plugin_name = excluded.plugin_name,
                 vendor = excluded.vendor,
-                vst3_cid = excluded.vst3_cid,
-                param_count = excluded.param_count,
-                parameters_json = excluded.parameters_json,
+                vst3_cid = COALESCE(NULLIF(excluded.vst3_cid, ''), plugin_preset_schemas.vst3_cid),
+                preset_ext = excluded.preset_ext,
+                param_count = CASE WHEN excluded.param_count > 0 THEN excluded.param_count ELSE plugin_preset_schemas.param_count END,
+                parameters_json = CASE WHEN excluded.param_count > 0 THEN excluded.parameters_json ELSE plugin_preset_schemas.parameters_json END,
+                template_b64 = COALESCE(excluded.template_b64, plugin_preset_schemas.template_b64),
+                plugin_version = COALESCE(NULLIF(excluded.plugin_version, ''), plugin_preset_schemas.plugin_version),
                 updated_at = excluded.updated_at
             `,
             args: [
@@ -836,16 +851,20 @@ CRITICAL RULES:
               input.name,
               input.vendor,
               input.vst3Cid || null,
-              ".vst3preset",
+              detectedExt,
               input.scannedParameters.length,
               JSON.stringify(
-                input.scannedParameters.slice(0, 512).map((sp: any, idx: number) => ({
+                input.scannedParameters.slice(0, 1024).map((sp: any, idx: number) => ({
+                  id: String(sp?.id ?? sp?.index ?? idx),
                   index: Number(sp?.index ?? idx),
                   name: String(sp?.name || `Param ${idx}`),
                   defaultValue: Number(sp?.default ?? sp?.defaultValue ?? 0),
                   label: String(sp?.label || ""),
+                  steps: Number(sp?.steps ?? 0),
                 }))
               ),
+              input.templateB64 || null,
+              input.version || null,
               now,
             ],
           }).catch(() => {});
@@ -877,31 +896,50 @@ CRITICAL RULES:
 
       let driveFolderId: string | null = entry?.folderId || null;
       let samples: any[] = Array.isArray(entry?.samples) ? [...entry.samples] : [];
+      const hasMissingDriveIds = samples.some((s) => !s?.driveFileId);
 
-      if (accessToken && (forceDrive || samples.length === 0 || !driveFolderId)) {
+      if (accessToken && (forceDrive || samples.length === 0 || !driveFolderId || hasMissingDriveIds)) {
         try {
           const driveData = await fetchDriveVaultItems(accessToken);
           if (driveData.folderId) driveFolderId = driveData.folderId;
 
           const existingByDriveId = new Map<string, any>();
-          const existingByName = new Map<string, any>();
+          const existingByCatName = new Map<string, any>();
+          const existingByBareName = new Map<string, any>();
           for (const s of samples) {
             if (s.driveFileId) existingByDriveId.set(String(s.driveFileId), s);
-            existingByName.set(`${String(s.category || "").toLowerCase()}::${String(s.name || "").toLowerCase()}`, s);
+            const normName = String(s.name || "").replace(/\.[^/.]+$/, "").trim().toLowerCase();
+            if (normName) {
+              existingByCatName.set(`${String(s.category || "").toLowerCase()}::${normName}`, s);
+              if (!existingByBareName.has(normName)) existingByBareName.set(normName, s);
+            }
           }
 
           for (const dItem of driveData.items) {
             const did = dItem.driveFileId ? String(dItem.driveFileId) : "";
-            const nkey = `${String(dItem.category || "").toLowerCase()}::${String(dItem.name || "").toLowerCase()}`;
+            const normDName = String(dItem.name || "").replace(/\.[^/.]+$/, "").trim().toLowerCase();
+            const nkey = `${String(dItem.category || "").toLowerCase()}::${normDName}`;
             if (did && existingByDriveId.has(did)) {
               Object.assign(existingByDriveId.get(did), {
                 ...dItem,
                 ...existingByDriveId.get(did),
                 driveFileId: did,
+                driveFolderId: dItem.driveFolderId || existingByDriveId.get(did).driveFolderId,
               });
-            } else if (existingByName.has(nkey)) {
-              const ex = existingByName.get(nkey);
-              if (did && !ex.driveFileId) ex.driveFileId = did;
+            } else if (existingByCatName.has(nkey)) {
+              const ex = existingByCatName.get(nkey);
+              if (did && !ex.driveFileId) {
+                ex.driveFileId = did;
+                ex.driveFolderId = dItem.driveFolderId;
+                ex.source = "google_drive";
+              }
+            } else if (normDName && existingByBareName.has(normDName)) {
+              const ex = existingByBareName.get(normDName);
+              if (did && !ex.driveFileId) {
+                ex.driveFileId = did;
+                ex.driveFolderId = dItem.driveFolderId;
+                ex.source = "google_drive";
+              }
             } else {
               samples.unshift(dItem);
             }
@@ -925,9 +963,11 @@ CRITICAL RULES:
       }
 
       const categoryCounts: Record<string, number> = {};
+      let driveLinkedCount = 0;
       for (const s of samples) {
         const c = String(s.category || "percs").toLowerCase();
         categoryCounts[c] = (categoryCounts[c] || 0) + 1;
+        if (s.driveFileId) driveLinkedCount++;
       }
 
       return res.json({
@@ -938,6 +978,8 @@ CRITICAL RULES:
           ? `https://drive.google.com/drive/folders/${driveFolderId}`
           : null,
         totalSamples: samples.length,
+        driveLinkedCount,
+        synthPreviewCount: Math.max(0, samples.length - driveLinkedCount),
         categoryCounts,
         samples,
       });
@@ -1162,9 +1204,24 @@ CRITICAL RULES:
         });
       }
 
-      const contentType = driveRes.headers.get("content-type") || "audio/wav";
+      const metaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=name,mimeType&supportsAllDrives=true`;
+      const metaRes = await driveJsonFetch(metaUrl, driveToken).catch(() => null);
+      const metaJson: any = metaRes && metaRes.ok ? await metaRes.json().catch(() => ({})) : {};
+      const driveFileName = String(metaJson?.name || "");
+      const extMatch = driveFileName.match(/\.(wav|mp3|aif|aiff|flac|ogg|m4a)$/i);
+
+      const contentType = driveRes.headers.get("content-type") || metaJson?.mimeType || "audio/wav";
+      let resolvedExt = extMatch ? extMatch[1].toLowerCase() : "wav";
+      if (!extMatch) {
+        if (contentType.includes("mpeg") || contentType.includes("mp3")) resolvedExt = "mp3";
+        else if (contentType.includes("flac")) resolvedExt = "flac";
+        else if (contentType.includes("aiff")) resolvedExt = "aiff";
+        else if (contentType.includes("ogg")) resolvedExt = "ogg";
+      }
+
       const arrBuf = await driveRes.arrayBuffer();
       res.setHeader("Content-Type", contentType);
+      res.setHeader("X-BG-Audio-Ext", resolvedExt);
       res.setHeader("Cache-Control", "private, max-age=300");
       return res.send(Buffer.from(arrBuf));
     } catch (err: any) {
@@ -1292,6 +1349,162 @@ CRITICAL RULES:
         categoryCounts,
         samples,
         gear,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 10. Save captured native preset template (.vst3preset / .ffp) & parameter schema from BeatGangsta Rack -> DB + Google Drive BeatGangsta_Presets/
+  app.post("/api/vst/preset-templates", async (req: any, res: Response) => {
+    try {
+      const vst = await resolveVstSession(req, deps);
+      if (!vst) return res.status(401).json({ error: "VST authentication required." });
+
+      const {
+        pluginName,
+        vendor,
+        vst3Cid,
+        presetExt,
+        presetName,
+        pluginVersion,
+        templateB64,
+        parameters,
+      } = req.body || {};
+
+      const cleanPluginName = String(pluginName || "").trim();
+      const cleanTemplateB64 = String(templateB64 || "").trim();
+      if (!cleanPluginName) {
+        return res.status(400).json({ error: "pluginName is required." });
+      }
+
+      const rawExt = String(presetExt || ".vst3preset").trim().toLowerCase();
+      const safeExt = rawExt === ".ffp" || rawExt === ".vstpreset" || rawExt === ".bgchain" ? rawExt : ".vst3preset";
+      const cleanParams = Array.isArray(parameters)
+        ? parameters.slice(0, 1024).map((sp: any, idx: number) => ({
+            id: String(sp?.id ?? sp?.index ?? idx),
+            index: Number(sp?.index ?? idx),
+            name: String(sp?.name || `Param ${idx}`),
+            defaultValue: Number(sp?.value ?? sp?.defaultValue ?? sp?.default ?? 0),
+            label: String(sp?.label || ""),
+            steps: Number(sp?.steps ?? 0),
+          }))
+        : [];
+
+      const safePresetBase = String(presetName || cleanPluginName)
+        .replace(/[^a-z0-9._-]+/gi, "_")
+        .replace(/^_+|_+$/g, "") || "Captured_Preset";
+      const presetFileName = `${safePresetBase}${safeExt}`;
+
+      let driveFileId: string | null = null;
+      const accessToken = await getFreshGoogleTokenForAccount(vst.uid, vst.email, vst, deps);
+      if (accessToken && cleanTemplateB64) {
+        try {
+          const presetRootId = await getOrCreateDriveFolderServer("BeatGangsta_Presets", undefined, accessToken);
+          const binaryBuf = Buffer.from(cleanTemplateB64, "base64");
+          const boundary = "-------bgpresetup314159265";
+          const metadata = {
+            name: presetFileName,
+            parents: [presetRootId],
+            mimeType: "application/octet-stream",
+            description: `BeatGangsta learned preset for ${cleanPluginName} (${vst3Cid || "VST3"})`,
+          };
+          const head =
+            `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+            `\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`;
+          const tail = `\r\n--${boundary}--`;
+          const body = Buffer.concat([Buffer.from(head, "utf8"), binaryBuf, Buffer.from(tail, "utf8")]);
+          const upRes = await driveJsonFetch(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
+            accessToken,
+            {
+              method: "POST",
+              headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+              body,
+            }
+          );
+          if (upRes.ok) {
+            const upJson: any = await upRes.json();
+            driveFileId = upJson?.id ? String(upJson.id) : null;
+          }
+        } catch (driveErr) {
+          console.warn("[VST PRESET DRIVE] Drive preset mirror note:", driveErr);
+        }
+      }
+
+      const db = deps.getDb();
+      const now = Date.now();
+      const schemaId = `${vst.email.toLowerCase()}::${(String(vst3Cid || "").trim() || cleanPluginName).toLowerCase().replace(/[^a-z0-9_]+/g, "_")}`;
+
+      await db.execute({
+        sql: `
+          INSERT INTO plugin_preset_schemas (id, owner_email, plugin_name, vendor, vst3_cid, preset_ext, param_count, parameters_json, template_b64, plugin_version, drive_file_id, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            plugin_name = excluded.plugin_name,
+            vendor = COALESCE(NULLIF(excluded.vendor, ''), plugin_preset_schemas.vendor),
+            vst3_cid = COALESCE(NULLIF(excluded.vst3_cid, ''), plugin_preset_schemas.vst3_cid),
+            preset_ext = excluded.preset_ext,
+            param_count = CASE WHEN excluded.param_count > 0 THEN excluded.param_count ELSE plugin_preset_schemas.param_count END,
+            parameters_json = CASE WHEN excluded.param_count > 0 THEN excluded.parameters_json ELSE plugin_preset_schemas.parameters_json END,
+            template_b64 = COALESCE(NULLIF(excluded.template_b64, ''), plugin_preset_schemas.template_b64),
+            plugin_version = COALESCE(NULLIF(excluded.plugin_version, ''), plugin_preset_schemas.plugin_version),
+            drive_file_id = COALESCE(excluded.drive_file_id, plugin_preset_schemas.drive_file_id),
+            updated_at = excluded.updated_at
+        `,
+        args: [
+          schemaId,
+          vst.email.toLowerCase(),
+          cleanPluginName,
+          String(vendor || "VST3"),
+          String(vst3Cid || "").trim() || null,
+          safeExt,
+          cleanParams.length,
+          JSON.stringify(cleanParams),
+          cleanTemplateB64 || null,
+          String(pluginVersion || "").trim() || null,
+          driveFileId,
+          now,
+        ],
+      });
+
+      return res.json({
+        success: true,
+        schemaId,
+        presetFileName,
+        driveFileId,
+        paramCount: cleanParams.length,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "Failed saving preset template" });
+    }
+  });
+
+  app.get("/api/vst/preset-templates", async (req: any, res: Response) => {
+    try {
+      const vst = await resolveVstSession(req, deps);
+      if (!vst) return res.status(401).json({ error: "VST authentication required." });
+
+      const rows = (
+        await deps.getDb().execute({
+          sql: `SELECT id, plugin_name, vendor, vst3_cid, preset_ext, param_count, plugin_version, drive_file_id, updated_at, CASE WHEN template_b64 IS NOT NULL AND template_b64 != '' THEN 1 ELSE 0 END AS has_template FROM plugin_preset_schemas WHERE LOWER(owner_email) = LOWER(?) ORDER BY updated_at DESC`,
+          args: [vst.email],
+        })
+      ).rows;
+
+      return res.json({
+        presets: (rows || []).map((r: any) => ({
+          id: String(r.id),
+          pluginName: String(r.plugin_name),
+          vendor: String(r.vendor || ""),
+          vst3Cid: String(r.vst3_cid || ""),
+          presetExt: String(r.preset_ext || ".vst3preset"),
+          paramCount: Number(r.param_count || 0),
+          pluginVersion: String(r.plugin_version || ""),
+          driveFileId: r.drive_file_id ? String(r.drive_file_id) : undefined,
+          hasTemplate: Boolean(Number(r.has_template || 0)),
+          updatedAt: Number(r.updated_at || 0),
+        })),
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
