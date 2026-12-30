@@ -140,6 +140,7 @@ private:
     void recomputeUploadFlagsLocked();
     void checkPreviousScanDeadman();
     void addQuarantinedFile (const juce::String& filePath);
+    void runWindowsSelfUpgradeIfBundled();
 
     juce::AudioPluginFormatManager formatManager;
     juce::KnownPluginList knownPlugins;

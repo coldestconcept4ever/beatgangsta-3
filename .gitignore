@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+.tools/
+daw-bridge/beatgangsta-rack-vst3/build*/
 
 # Editor directories and files
 .vscode/*

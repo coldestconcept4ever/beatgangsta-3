@@ -8,6 +8,13 @@ project(BeatGangstaRack VERSION 2.1.0)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Reuse cached JUCE outside workspace sync tree (/var/tmp/bg-tools/juce) or .tools/juce
+if(EXISTS "/var/tmp/bg-tools/juce/CMakeLists.txt")
+  set(FETCHCONTENT_SOURCE_DIR_JUCE "/var/tmp/bg-tools/juce" CACHE PATH "Local JUCE cache" FORCE)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../.tools/juce/CMakeLists.txt")
+  set(FETCHCONTENT_SOURCE_DIR_JUCE "${CMAKE_CURRENT_SOURCE_DIR}/../../.tools/juce" CACHE PATH "Local JUCE cache" FORCE)
+endif()
+
 include(FetchContent)
 FetchContent_Declare(
   JUCE
@@ -45,6 +52,8 @@ juce_add_plugin(BeatGangstaRack
   COPY_PLUGIN_AFTER_BUILD FALSE
   PLUGIN_MANUFACTURER_CODE BtGn
   PLUGIN_CODE BgRk
+  ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/beatgangsta_mascot.png"
+  ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/beatgangsta_mascot.png"
   FORMATS ${BG_PLUGIN_FORMATS}
   PRODUCT_NAME "BeatGangsta Rack"
 )
@@ -86,6 +95,24 @@ target_link_libraries(BeatGangstaRack
     juce::juce_recommended_warning_flags
 )
 
+if(MINGW)
+  # Ensure standalone EXE & VST3 bundle link C++/pthread runtimes statically so no extra DLLs are needed on Windows
+  target_sources(BeatGangstaRack PRIVATE Source/MinGWCompat.cpp)
+  set(BG_MINGW_WIN32_LIBS
+    ws2_32 wininet winmm version shlwapi advapi32 user32 gdi32 shell32
+    ole32 oleaut32 uuid comdlg32 comctl32 imm32 dwmapi vfw32 dbghelp
+    rpcrt4 psapi propsys d3d11 dxgi d2d1 dwrite dcomp windowscodecs
+    uiautomationcore oleacc mf mfplat mfuuid wmcodecdspuuid msacm32 crypt32
+    sapi ksguid ksuser
+  )
+  foreach(tgt BeatGangstaRack BeatGangstaRack_VST3 BeatGangstaRack_Standalone)
+    if(TARGET ${tgt})
+      target_link_options(${tgt} PRIVATE -static -static-libgcc -static-libstdc++)
+      target_link_libraries(${tgt} PRIVATE ${BG_MINGW_WIN32_LIBS})
+    endif()
+  endforeach()
+endif()
+
 juce_add_console_app(BeatGangstaScanner
   PRODUCT_NAME "BeatGangstaVST3Scanner"
 )
@@ -107,3 +134,7 @@ target_link_libraries(BeatGangstaScanner
   PRIVATE
     juce::juce_audio_processors
 )
+
+if(MINGW)
+  target_link_options(BeatGangstaScanner PRIVATE -static -static-libgcc -static-libstdc++)
+endif()

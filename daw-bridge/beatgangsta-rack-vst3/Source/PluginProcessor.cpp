@@ -7,6 +7,8 @@
 #include <map>
 
 #if JUCE_WINDOWS
+#include <windows.h>
+#include <tlhelp32.h>
 #include <objbase.h>
 #endif
 
@@ -271,6 +273,7 @@ BeatGangstaRackAudioProcessor::BeatGangstaRackAudioProcessor()
     loadCachedScanFromDisk();
     loadCapturedPresetsFromDisk();
     checkPreviousScanDeadman();
+    runWindowsSelfUpgradeIfBundled();
 }
 
 BeatGangstaRackAudioProcessor::~BeatGangstaRackAudioProcessor()
@@ -470,6 +473,131 @@ void BeatGangstaRackAudioProcessor::checkPreviousScanDeadman()
         const juce::ScopedLock sl (dataLock);
         scanStatusText = "[BG-SCAN-103] Auto-skipped plugin that froze last scan: " + juce::File (culprit).getFileName();
     }
+}
+
+void BeatGangstaRackAudioProcessor::runWindowsSelfUpgradeIfBundled()
+{
+#if JUCE_WINDOWS
+    if (!juce::JUCEApplicationBase::isStandaloneApp())
+        return;
+
+    const auto currentExe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    const auto bundledVst3 = currentExe.getSiblingFile ("BeatGangsta Rack.vst3");
+    if (!bundledVst3.isDirectory())
+        return;
+
+    const auto localAppData = juce::SystemStats::getEnvironmentVariable ("LOCALAPPDATA", "");
+    const auto commonProgFiles = juce::SystemStats::getEnvironmentVariable ("CommonProgramFiles", "C:\\Program Files\\Common Files");
+    const auto commonProgFiles86 = juce::SystemStats::getEnvironmentVariable ("CommonProgramFiles(x86)", "C:\\Program Files (x86)\\Common Files");
+    const auto progFiles = juce::SystemStats::getEnvironmentVariable ("ProgramFiles", "C:\\Program Files");
+
+    if (localAppData.isEmpty())
+        return;
+
+    const auto installedAppDir = juce::File (localAppData).getChildFile ("Programs").getChildFile ("BeatGangsta Rack");
+    if (currentExe.getParentDirectory() == installedAppDir)
+        return;
+
+    // 1. Terminate any OTHER older BeatGangsta Rack.exe process so binary replacement never hits a file lock
+    const DWORD selfPid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE)
+    {
+        PROCESSENTRY32W pe {};
+        pe.dwSize = sizeof (pe);
+        if (Process32FirstW (snap, &pe))
+        {
+            do
+            {
+                if (pe.th32ProcessID != selfPid)
+                {
+                    juce::String procName (pe.szExeFile);
+                    if (procName.equalsIgnoreCase ("BeatGangsta Rack.exe"))
+                    {
+                        if (HANDLE hProc = OpenProcess (PROCESS_TERMINATE, FALSE, pe.th32ProcessID))
+                        {
+                            TerminateProcess (hProc, 0);
+                            WaitForSingleObject (hProc, 1500);
+                            CloseHandle (hProc);
+                        }
+                    }
+                }
+            } while (Process32NextW (snap, &pe));
+        }
+        CloseHandle (snap);
+    }
+
+    // 2. Remove ALL older BeatGangsta*.vst3 copies from standard Windows plugin folders
+    auto cleanMatchingVst3In = [] (const juce::File& dir)
+    {
+        if (!dir.isDirectory()) return true;
+        bool allRemoved = true;
+        for (const auto& entry : dir.findChildFiles (juce::File::findFilesAndDirectories, false, "BeatGangsta*.vst3"))
+        {
+            if (!entry.deleteRecursively())
+                allRemoved = false;
+        }
+        return allRemoved;
+    };
+
+    const juce::File sysVst3Dir = juce::File (commonProgFiles).getChildFile ("VST3");
+    const juce::File sys86Vst3Dir = juce::File (commonProgFiles86).getChildFile ("VST3");
+    const juce::File usrVst3Dir = juce::File (localAppData).getChildFile ("Programs").getChildFile ("Common").getChildFile ("VST3");
+    const juce::File vst2Dir = juce::File (progFiles).getChildFile ("VSTPlugins");
+
+    cleanMatchingVst3In (usrVst3Dir);
+    cleanMatchingVst3In (vst2Dir);
+    cleanMatchingVst3In (sys86Vst3Dir);
+    const bool sysCleaned = cleanMatchingVst3In (sysVst3Dir);
+
+    // 3. Install ONE clean copy of BeatGangsta Rack.vst3
+    juce::File installedVst3;
+    bool installedInSystem = false;
+    if (sysCleaned)
+    {
+        sysVst3Dir.createDirectory();
+        const auto targetSys = sysVst3Dir.getChildFile ("BeatGangsta Rack.vst3");
+        if (bundledVst3.copyDirectoryTo (targetSys))
+        {
+            installedVst3 = targetSys;
+            installedInSystem = true;
+        }
+    }
+    if (!installedInSystem)
+    {
+        usrVst3Dir.createDirectory();
+        const auto targetUsr = usrVst3Dir.getChildFile ("BeatGangsta Rack.vst3");
+        targetUsr.deleteRecursively();
+        if (bundledVst3.copyDirectoryTo (targetUsr))
+            installedVst3 = targetUsr;
+    }
+
+    // Check if a protected old system copy still remains when non-admin
+    const auto leftoverSys = sysVst3Dir.getChildFile ("BeatGangsta Rack.vst3");
+    const bool duplicateProtected = (!installedInSystem && leftoverSys.isDirectory());
+
+    // 4. Replace Standalone EXE in %LOCALAPPDATA%\Programs\BeatGangsta Rack
+    installedAppDir.createDirectory();
+    for (const auto& oldExe : installedAppDir.findChildFiles (juce::File::findFiles, false, "BeatGangsta*.exe"))
+        oldExe.deleteFile();
+    const auto destExe = installedAppDir.getChildFile ("BeatGangsta Rack.exe");
+    currentExe.copyFileTo (destExe);
+
+    logDiagnostic (duplicateProtected ? "BG-UPD-002" : "BG-UPD-001",
+                   duplicateProtected ? "Old System VST3 Requires Admin" : "Replaced Older BeatGangsta Rack Version",
+                   duplicateProtected
+                       ? "Installed Standalone EXE and User VST3, but an older copy in Program Files\\Common Files\\VST3 requires Administrator permission. Run Install_BeatGangsta_Rack_Windows.bat to remove the older system copy."
+                       : "Automatically replaced older BeatGangsta Rack (.vst3 + .exe) copies with v2.1.0 at " + installedVst3.getFullPathName(),
+                   destExe.getFullPathName(),
+                   duplicateProtected);
+
+    {
+        const juce::ScopedLock sl (dataLock);
+        scanStatusText = duplicateProtected
+            ? "[BG-UPD-002] Updated User VST3; run Install_BeatGangsta_Rack_Windows.bat to replace Admin copy in Program Files."
+            : "Upgraded & replaced older versions with BeatGangsta Rack v2.1.0 (" + installedVst3.getFileName() + ").";
+    }
+#endif
 }
 
 void BeatGangstaRackAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)

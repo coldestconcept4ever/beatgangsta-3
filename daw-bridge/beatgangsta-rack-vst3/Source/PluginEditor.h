@@ -158,6 +158,7 @@ private:
     bool diagnosticsDrawerOpen = false;
     bool isBusySync = false;
     bool lastScanWasRunning = false;
+    bool appliedWindowIcon = false;
     juce::uint64 lastSeenRevision = 0;
 
     // Header & Auth Controls

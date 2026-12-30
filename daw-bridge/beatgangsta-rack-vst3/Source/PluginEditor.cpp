@@ -1190,6 +1190,18 @@ void BeatGangstaRackAudioProcessorEditor::applyTheme (beatgangsta::VstTheme them
 
 void BeatGangstaRackAudioProcessorEditor::timerCallback()
 {
+    if (!appliedWindowIcon && mascotImage.isValid())
+    {
+        if (auto* top = getTopLevelComponent())
+        {
+            if (auto* peer = top->getPeer())
+            {
+                peer->setIcon (mascotImage);
+                appliedWindowIcon = true;
+            }
+        }
+    }
+
     const bool scanningNow = audioProcessor.isScanning();
     const auto rev = audioProcessor.getScanRevision();
 

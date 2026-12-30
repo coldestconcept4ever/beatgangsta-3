@@ -2944,7 +2944,7 @@ app.get("/api/presets/vst3-bridge-bundle", async (req, res) => {
         if (opts?.skipNames?.includes(entry.name)) continue;
         const full = path.join(dirPath, entry.name);
         if (entry.isDirectory()) {
-          if (entry.name === "build" || entry.name === ".git") continue;
+          if (entry.name === "build" || entry.name === "build-win" || entry.name === ".git") continue;
           addDirToZip(full, zipFolder.folder(entry.name), opts);
         } else {
           const isExec =
