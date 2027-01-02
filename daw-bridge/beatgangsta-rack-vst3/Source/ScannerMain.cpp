@@ -67,6 +67,7 @@ int runCaptureJob (const juce::File& reqFile, const juce::File& respFile)
 
     const juce::String identifier = reqParsed.getProperty ("identifier", "").toString();
     const juce::String targetName = reqParsed.getProperty ("name", "").toString();
+    const juce::String targetUidHex = reqParsed.getProperty ("uidHex", "").toString();
     const juce::String descXmlText = reqParsed.getProperty ("descriptionXml", "").toString();
     const juce::String templateB64 = reqParsed.getProperty ("templateB64", "").toString();
     const juce::String presetOutPath = reqParsed.getProperty ("presetOutPath", "").toString();
@@ -75,54 +76,96 @@ int runCaptureJob (const juce::File& reqFile, const juce::File& respFile)
     juce::AudioPluginFormatManager formatManager;
     formatManager.addDefaultFormats();
 
-    juce::PluginDescription targetDesc;
-    bool hasDesc = false;
-    if (descXmlText.isNotEmpty())
+    auto resolveFromIdentifier = [&] (juce::PluginDescription& outDesc) -> bool
     {
-        if (auto xml = juce::parseXML (descXmlText))
-            hasDesc = targetDesc.loadFromXml (*xml);
-    }
+        if (identifier.isEmpty())
+            return false;
 
-    if (!hasDesc && identifier.isNotEmpty())
-    {
         for (auto* format : formatManager.getFormats())
         {
             juce::OwnedArray<juce::PluginDescription> found;
             format->findAllTypesForFile (found, identifier);
             for (auto* d : found)
             {
-                if (d != nullptr && (targetName.isEmpty() || d->name.equalsIgnoreCase (targetName)))
+                if (d != nullptr && targetName.isNotEmpty() && d->name.equalsIgnoreCase (targetName))
                 {
-                    targetDesc = *d;
-                    hasDesc = true;
-                    break;
+                    outDesc = *d;
+                    return true;
                 }
             }
-            if (!hasDesc && !found.isEmpty() && found[0] != nullptr)
+            if (targetUidHex.isNotEmpty())
             {
-                targetDesc = *found[0];
+                for (auto* d : found)
+                {
+                    if (d != nullptr && juce::String::toHexString (d->uniqueId).equalsIgnoreCase (targetUidHex))
+                    {
+                        outDesc = *d;
+                        return true;
+                    }
+                }
+            }
+            if (!found.isEmpty() && found[0] != nullptr && (targetName.isEmpty() || found.size() == 1))
+            {
+                outDesc = *found[0];
+                return true;
+            }
+        }
+        return false;
+    };
+
+    juce::PluginDescription targetDesc;
+    bool hasDesc = false;
+    bool resolvedFromFile = false;
+    if (descXmlText.isNotEmpty())
+    {
+        if (auto xml = juce::parseXML (descXmlText))
+        {
+            juce::PluginDescription parsedDesc;
+            if (parsedDesc.loadFromXml (*xml)
+                && parsedDesc.fileOrIdentifier.isNotEmpty()
+                && parsedDesc.pluginFormatName.isNotEmpty())
+            {
+                targetDesc = parsedDesc;
                 hasDesc = true;
             }
-            if (hasDesc)
-                break;
         }
+    }
+
+    if (!hasDesc)
+    {
+        hasDesc = resolveFromIdentifier (targetDesc);
+        resolvedFromFile = hasDesc;
     }
 
     auto* outRoot = new juce::DynamicObject();
     if (!hasDesc)
     {
+        const bool fileMissing = identifier.isNotEmpty() && !juce::File (identifier).exists();
         outRoot->setProperty ("ok", false);
-        outRoot->setProperty ("error", "Plugin description could not be loaded: " + identifier);
+        outRoot->setProperty ("error", fileMissing
+            ? ("VST3 file not found on disk: " + identifier)
+            : ("Plugin description could not be loaded: " + (identifier.isNotEmpty() ? identifier : targetName)));
         respFile.replaceWithText (juce::JSON::toString (juce::var (outRoot)));
         return 3;
     }
 
     juce::String errMsg;
     std::unique_ptr<juce::AudioPluginInstance> instance = formatManager.createPluginInstance (targetDesc, 44100.0, 512, errMsg);
+    if (instance == nullptr && !resolvedFromFile && identifier.isNotEmpty())
+    {
+        juce::PluginDescription freshDesc;
+        if (resolveFromIdentifier (freshDesc))
+        {
+            targetDesc = freshDesc;
+            errMsg.clear();
+            instance = formatManager.createPluginInstance (targetDesc, 44100.0, 512, errMsg);
+        }
+    }
     if (instance == nullptr)
     {
         outRoot->setProperty ("ok", false);
-        outRoot->setProperty ("error", errMsg.isNotEmpty() ? errMsg : "createPluginInstance returned null");
+        outRoot->setProperty ("error", (errMsg.isNotEmpty() ? errMsg : "createPluginInstance returned null")
+            + " [" + targetDesc.pluginFormatName + ": " + targetDesc.fileOrIdentifier + "]");
         respFile.replaceWithText (juce::JSON::toString (juce::var (outRoot)));
         return 4;
     }

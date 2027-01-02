@@ -1195,7 +1195,8 @@ void BeatGangstaRackAudioProcessor::loadCachedScanFromDisk()
 
         for (const auto& kd : knownPlugins.getTypes())
         {
-            if (kd.fileOrIdentifier == item.identifier && kd.name == item.name)
+            if (kd.fileOrIdentifier == item.identifier
+                && (kd.name == item.name || (item.uidHex.isNotEmpty() && juce::String::toHexString (kd.uniqueId).equalsIgnoreCase (item.uidHex))))
             {
                 item.description = kd;
                 if (item.vst3Cid32.isEmpty())
@@ -1900,8 +1901,23 @@ bool BeatGangstaRackAudioProcessor::capturePluginSchemaIsolated (beatgangsta::Di
         reqObj->setProperty ("manufacturer", item.manufacturer);
         reqObj->setProperty ("format", item.format);
         reqObj->setProperty ("uidHex", item.uidHex);
-        if (auto xml = item.description.createXml())
-            reqObj->setProperty ("descriptionXml", xml->toString());
+        if (item.description.fileOrIdentifier.isEmpty())
+        {
+            for (const auto& kd : knownPlugins.getTypes())
+            {
+                if ((kd.fileOrIdentifier == item.identifier && kd.name.equalsIgnoreCase (item.name))
+                    || (item.uidHex.isNotEmpty() && juce::String::toHexString (kd.uniqueId).equalsIgnoreCase (item.uidHex)))
+                {
+                    item.description = kd;
+                    break;
+                }
+            }
+        }
+        if (item.description.fileOrIdentifier.isNotEmpty() && item.description.pluginFormatName.isNotEmpty())
+        {
+            if (auto xml = item.description.createXml())
+                reqObj->setProperty ("descriptionXml", xml->toString());
+        }
         if (presetOutFile != juce::File())
             reqObj->setProperty ("presetOutPath", presetOutFile.getFullPathName());
 
@@ -2183,8 +2199,11 @@ bool BeatGangstaRackAudioProcessor::exportChainPresetsIsolated (const juce::File
             auto* reqObj = new juce::DynamicObject();
             reqObj->setProperty ("identifier", matchedDesc->fileOrIdentifier);
             reqObj->setProperty ("name", matchedDesc->name);
-            if (auto xml = matchedDesc->createXml())
-                reqObj->setProperty ("descriptionXml", xml->toString());
+            if (matchedDesc->fileOrIdentifier.isNotEmpty() && matchedDesc->pluginFormatName.isNotEmpty())
+            {
+                if (auto xml = matchedDesc->createXml())
+                    reqObj->setProperty ("descriptionXml", xml->toString());
+            }
             if (tmplB64.isNotEmpty())
                 reqObj->setProperty ("templateB64", tmplB64);
             reqObj->setProperty ("applyParameters", slotVar.getProperty ("parameters", juce::var()));

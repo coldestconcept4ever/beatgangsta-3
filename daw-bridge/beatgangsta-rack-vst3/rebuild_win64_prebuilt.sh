@@ -38,6 +38,7 @@ run_configure() {
     fi
     cp "$JA_BIN" "$TOOLS_DIR/bin/juceaide"
     chmod +x "$TOOLS_DIR/bin/juceaide"
+    rm -rf "$TOOLS_DIR/juceaide-build"
   fi
   if [ ! -f "$BUILD_DIR/build.ninja" ]; then
     "$TOOLS_DIR/bin/cmake" -S "$SCRIPT_DIR" -B "$BUILD_DIR" -G Ninja \
