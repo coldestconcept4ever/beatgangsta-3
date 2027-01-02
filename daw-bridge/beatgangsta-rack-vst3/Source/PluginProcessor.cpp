@@ -582,6 +582,9 @@ void BeatGangstaRackAudioProcessor::runWindowsSelfUpgradeIfBundled()
         oldExe.deleteFile();
     const auto destExe = installedAppDir.getChildFile ("BeatGangsta Rack.exe");
     currentExe.copyFileTo (destExe);
+    const auto scannerSrc = currentExe.getSiblingFile ("BeatGangstaVST3Scanner.exe");
+    if (scannerSrc.existsAsFile())
+        scannerSrc.copyFileTo (installedAppDir.getChildFile ("BeatGangstaVST3Scanner.exe"));
 
     logDiagnostic (duplicateProtected ? "BG-UPD-002" : "BG-UPD-001",
                    duplicateProtected ? "Old System VST3 Requires Admin" : "Replaced Older BeatGangsta Rack Version",
@@ -1438,7 +1441,7 @@ void BeatGangstaRackAudioProcessor::runScanJob (const juce::File& outputJsonFile
     saveGearPresetMapJson (outputJsonFile, finalList);
     scanRevision.fetch_add (1);
 
-    // PASS 2: Automatic Parameter Schema + Binary .vst3preset/.ffp Template Capture
+    // PASS 2: Automatic Parameter Schema + Binary .vst3preset/.ffp Template Capture (Isolated One-at-a-Time)
     if (!scanCancelFlag.load() && !finalList.empty())
     {
         scanPhase.store (2);
@@ -1453,7 +1456,7 @@ void BeatGangstaRackAudioProcessor::runScanJob (const juce::File& outputJsonFile
             auto& item = finalList[(size_t) idx];
             scanIndex.store (idx + 1);
 
-            if (item.schemaLearned)
+            if (item.schemaLearned && item.presetTemplateB64.isNotEmpty())
                 continue;
 
             if (getQuarantinedFiles().contains (item.identifier))
@@ -1472,62 +1475,29 @@ void BeatGangstaRackAudioProcessor::runScanJob (const juce::File& outputJsonFile
             {
                 const juce::ScopedLock sl (dataLock);
                 currentScanningFile = item.identifier;
-                scanStatusText = "Pass 2/2 (Learning Params & Preset) [" + juce::String (idx + 1) + "/" + juce::String ((int) finalList.size()) + "]: " + item.name;
+                scanStatusText = "Pass 2/2 (Isolated Learn & Unload) [" + juce::String (idx + 1) + "/" + juce::String ((int) finalList.size()) + "]: " + item.name;
             }
             scanRevision.fetch_add (1);
 
             deadManFile.replaceWithText (item.identifier);
 
             juce::String instErr;
-            try
+            if (!capturePluginSchemaIsolated (item, juce::File(), instErr, &scanCancelFlag))
             {
-                if (auto instance = formatManager.createPluginInstance (item.description, 44100.0, 512, instErr))
+                if (instErr.containsIgnoreCase ("crashed") || instErr.containsIgnoreCase ("timed out") || instErr.containsIgnoreCase ("fault"))
                 {
-                    item.parametersJson = buildParamsArrayFromInstance (*instance);
-                    item.parameterCount = instance->getParameters().size();
-
-                    juce::MemoryBlock rawState;
-                    instance->getStateInformation (rawState);
-                    if (rawState.getSize() > 0)
-                    {
-                        if (beatgangsta::isRawFfpState (rawState))
-                        {
-                            item.presetExt = ".ffp";
-                            if (rawState.getSize() <= 786432)
-                                item.presetTemplateB64 = juce::Base64::toBase64 (rawState.getData(), rawState.getSize());
-                        }
-                        else
-                        {
-                            auto wrapped = beatgangsta::buildSteinbergVst3Preset (item.vst3Cid32, rawState);
-                            item.presetExt = ".vst3preset";
-                            if (wrapped.getSize() <= 1048576)
-                                item.presetTemplateB64 = juce::Base64::toBase64 (wrapped.getData(), wrapped.getSize());
-                        }
-                    }
-                    item.schemaLearned = true;
+                    ++skippedCount;
+                    addQuarantinedFile (item.identifier);
+                    logDiagnostic ("BG-SCAN-109", "Isolated Plugin Quarantine",
+                                   "Plugin failed or timed out inside isolated capture worker and was quarantined without crashing BeatGangsta Rack.",
+                                   item.name + " | " + instErr, true);
                 }
-                else if (instErr.isNotEmpty())
+                else if (instErr.isNotEmpty() && !scanCancelFlag.load())
                 {
                     logDiagnostic ("BG-SCAN-108", "Pass 2 Parameter Read Warning",
-                                   "Discovered plugin metadata, but parameter/state capture returned an error.",
+                                   "Discovered plugin metadata, but parameter/state capture returned a warning.",
                                    item.name + " | " + instErr, false);
                 }
-            }
-            catch (const std::exception& e)
-            {
-                ++skippedCount;
-                addQuarantinedFile (item.identifier);
-                logDiagnostic ("BG-SCAN-109", "Pass 2 Parameter Exception",
-                               "Plugin threw an exception while reading parameters and was quarantined.",
-                               item.name + " | " + juce::String (e.what()), true);
-            }
-            catch (...)
-            {
-                ++skippedCount;
-                addQuarantinedFile (item.identifier);
-                logDiagnostic ("BG-SCAN-109", "Pass 2 Parameter Fault",
-                               "Plugin caused a native fault while reading parameters and was quarantined.",
-                               item.name, true);
             }
 
             if (deadManFile.existsAsFile())
@@ -1872,6 +1842,381 @@ void BeatGangstaRackAudioProcessor::markCapturedPresetSynced (const juce::String
         }
     }
     saveCapturedPresetsToDisk();
+}
+
+juce::File BeatGangstaRackAudioProcessor::findIsolatedScannerExecutable()
+{
+   #if JUCE_WINDOWS
+    const juce::String exeName = "BeatGangstaVST3Scanner.exe";
+   #else
+    const juce::String exeName = "BeatGangstaVST3Scanner";
+   #endif
+
+    const auto appFile = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+    const auto exeFile = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+
+    juce::Array<juce::File> candidates;
+    candidates.add (appFile.getSiblingFile (exeName));
+    candidates.add (appFile.getParentDirectory().getParentDirectory().getChildFile ("Resources").getChildFile (exeName));
+    candidates.add (appFile.getChildFile ("Contents").getChildFile ("Resources").getChildFile (exeName));
+    candidates.add (exeFile.getSiblingFile (exeName));
+    candidates.add (getBridgeDataDir().getChildFile (exeName));
+
+   #if JUCE_WINDOWS
+    auto localPrograms = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                             .getParentDirectory()
+                             .getChildFile ("Local")
+                             .getChildFile ("Programs")
+                             .getChildFile ("BeatGangsta Rack")
+                             .getChildFile (exeName);
+    candidates.add (localPrograms);
+   #endif
+
+    for (const auto& f : candidates)
+    {
+        if (f.existsAsFile())
+            return f;
+    }
+    return {};
+}
+
+bool BeatGangstaRackAudioProcessor::capturePluginSchemaIsolated (beatgangsta::DiscoveredVstItem& item,
+                                                                 const juce::File& presetOutFile,
+                                                                 juce::String& errOut,
+                                                                 const std::atomic<bool>* cancelFlagPtr)
+{
+    const auto scannerExe = findIsolatedScannerExecutable();
+    if (scannerExe.existsAsFile())
+    {
+        auto tempDir = getBridgeDataDir().getChildFile ("tmp_jobs");
+        tempDir.createDirectory();
+        const auto uidTag = juce::String (juce::Time::currentTimeMillis()) + "_" + juce::String (juce::Random::getSystemRandom().nextInt (100000));
+        auto reqFile = tempDir.getChildFile ("req_" + uidTag + ".json");
+        auto respFile = tempDir.getChildFile ("resp_" + uidTag + ".json");
+
+        auto* reqObj = new juce::DynamicObject();
+        reqObj->setProperty ("identifier", item.identifier);
+        reqObj->setProperty ("name", item.name);
+        reqObj->setProperty ("manufacturer", item.manufacturer);
+        reqObj->setProperty ("format", item.format);
+        reqObj->setProperty ("uidHex", item.uidHex);
+        if (auto xml = item.description.createXml())
+            reqObj->setProperty ("descriptionXml", xml->toString());
+        if (presetOutFile != juce::File())
+            reqObj->setProperty ("presetOutPath", presetOutFile.getFullPathName());
+
+        reqFile.replaceWithText (juce::JSON::toString (juce::var (reqObj)));
+
+        juce::ChildProcess child;
+        juce::StringArray args;
+        args.add (scannerExe.getFullPathName());
+        args.add ("--capture-job");
+        args.add (reqFile.getFullPathName());
+        args.add (respFile.getFullPathName());
+
+        if (child.start (args))
+        {
+            const auto startMs = juce::Time::getMillisecondCounter();
+            const juce::uint32 timeoutMs = 24000;
+            bool cancelled = false;
+            bool timedOut = false;
+
+            while (child.isRunning())
+            {
+                if (cancelFlagPtr != nullptr && cancelFlagPtr->load())
+                {
+                    cancelled = true;
+                    child.kill();
+                    break;
+                }
+                if (juce::Time::getMillisecondCounter() - startMs > timeoutMs)
+                {
+                    timedOut = true;
+                    child.kill();
+                    break;
+                }
+                juce::Thread::sleep (50);
+            }
+
+            const juce::uint32 exitCode = child.getExitCode();
+            auto respParsed = respFile.existsAsFile() ? juce::JSON::parse (respFile) : juce::var();
+
+            reqFile.deleteFile();
+            respFile.deleteFile();
+
+            if (cancelled)
+            {
+                errOut = "Cancelled";
+                return false;
+            }
+            if (timedOut)
+            {
+                errOut = "Isolated capture timed out after 24s";
+                return false;
+            }
+            if (!respParsed.isObject() || !(bool) respParsed.getProperty ("ok", false))
+            {
+                const auto workerErr = respParsed.isObject()
+                    ? respParsed.getProperty ("error", "").toString()
+                    : juce::String ("Worker process crashed (exit code " + juce::String ((int) exitCode) + ")");
+                errOut = workerErr.isNotEmpty() ? workerErr : "Isolated capture fault";
+                return false;
+            }
+
+            auto cid = respParsed.getProperty ("vst3Cid32", "").toString();
+            if (cid.length() == 32) item.vst3Cid32 = cid;
+            auto ext = respParsed.getProperty ("presetExt", ".vst3preset").toString();
+            if (ext.isNotEmpty()) item.presetExt = ext;
+            item.parameterCount = (int) respParsed.getProperty ("parameterCount", 0);
+            item.parametersJson = respParsed.getProperty ("parameters", juce::var (juce::Array<juce::var>()));
+            auto b64 = respParsed.getProperty ("templateB64", "").toString();
+            if (b64.isNotEmpty())
+                item.presetTemplateB64 = b64;
+            item.schemaLearned = true;
+            return true;
+        }
+        reqFile.deleteFile();
+        respFile.deleteFile();
+    }
+
+    // Fallback (if scanner helper executable is unavailable): run single plugin open->capture->close strictly on the UI message thread
+    bool ok = false;
+    juce::String localErr;
+    auto runInUi = [&]()
+    {
+        juce::PluginDescription targetDesc = item.description;
+        if (targetDesc.fileOrIdentifier.isEmpty())
+        {
+            for (const auto& d : knownPlugins.getTypes())
+            {
+                if (d.fileOrIdentifier == item.identifier || d.name.equalsIgnoreCase (item.name))
+                {
+                    targetDesc = d;
+                    break;
+                }
+            }
+        }
+        if (targetDesc.fileOrIdentifier.isEmpty())
+        {
+            localErr = "Plugin description not loaded";
+            return;
+        }
+
+        if (auto instance = formatManager.createPluginInstance (targetDesc, 44100.0, 512, localErr))
+        {
+            instance->setPlayConfigDetails (2, 2, 44100.0, 512);
+            instance->prepareToPlay (44100.0, 512);
+            item.parametersJson = buildParamsArrayFromInstance (*instance);
+            item.parameterCount = instance->getParameters().size();
+            if (item.vst3Cid32.isEmpty())
+                item.vst3Cid32 = beatgangsta::extractVst3Cid32 (targetDesc, juce::File (targetDesc.fileOrIdentifier));
+
+            juce::MemoryBlock rawState;
+            instance->getStateInformation (rawState);
+            if (rawState.getSize() > 0)
+            {
+                const bool isFfp = beatgangsta::isRawFfpState (rawState);
+                item.presetExt = isFfp ? ".ffp" : ".vst3preset";
+                juce::MemoryBlock wrapped = isFfp
+                    ? rawState
+                    : beatgangsta::buildSteinbergVst3Preset (item.vst3Cid32, rawState);
+                if (wrapped.getSize() <= 6291456)
+                    item.presetTemplateB64 = juce::Base64::toBase64 (wrapped.getData(), wrapped.getSize());
+                if (presetOutFile != juce::File() && wrapped.getSize() > 0)
+                {
+                    auto target = presetOutFile.withFileExtension (item.presetExt);
+                    target.getParentDirectory().createDirectory();
+                    target.replaceWithData (wrapped.getData(), wrapped.getSize());
+                }
+            }
+            instance->releaseResources();
+            instance.reset();
+            item.schemaLearned = true;
+            ok = true;
+        }
+    };
+
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+    {
+        runInUi();
+    }
+    else
+    {
+        juce::WaitableEvent done;
+        juce::MessageManager::callAsync ([&]()
+        {
+            runInUi();
+            done.signal();
+        });
+        done.wait (20000);
+    }
+
+    errOut = localErr;
+    return ok;
+}
+
+void BeatGangstaRackAudioProcessor::updateDiscoveredPluginSchema (const beatgangsta::DiscoveredVstItem& updated)
+{
+    {
+        const juce::ScopedLock sl (dataLock);
+        for (auto& d : discoveredPlugins)
+        {
+            if (d.canonicalKey == updated.canonicalKey || (updated.identifier.isNotEmpty() && d.identifier == updated.identifier && d.name == updated.name))
+            {
+                if (updated.vst3Cid32.isNotEmpty()) d.vst3Cid32 = updated.vst3Cid32;
+                if (updated.presetExt.isNotEmpty()) d.presetExt = updated.presetExt;
+                if (updated.parameterCount > 0) d.parameterCount = updated.parameterCount;
+                if (updated.parametersJson.isArray() && updated.parametersJson.getArray()->size() > 0)
+                    d.parametersJson = updated.parametersJson;
+                if (updated.presetTemplateB64.isNotEmpty())
+                    d.presetTemplateB64 = updated.presetTemplateB64;
+                if (updated.schemaLearned)
+                    d.schemaLearned = true;
+            }
+        }
+    }
+    saveGearPresetMapJson (getBridgeDataDir().getChildFile ("Gear_Preset_Map.json"), getDiscoveredPlugins());
+}
+
+void BeatGangstaRackAudioProcessor::recordCapturedPresetEntry (const beatgangsta::DiscoveredVstItem& item,
+                                                                 const juce::String& presetName,
+                                                                 const juce::File& presetFile,
+                                                                 int paramCount,
+                                                                 const juce::String& ext,
+                                                                 bool syncedToDrive)
+{
+    beatgangsta::CapturedPresetEntry entry;
+    entry.pluginName = item.name;
+    entry.presetName = presetName;
+    entry.vst3Cid32 = item.vst3Cid32;
+    entry.presetExt = ext.isNotEmpty() ? ext : ".vst3preset";
+    entry.paramCount = paramCount;
+    entry.filePath = presetFile.getFullPathName();
+    entry.syncedToDrive = syncedToDrive;
+
+    {
+        const juce::ScopedLock sl (presetHostLock);
+        capturedPresets.erase (
+            std::remove_if (capturedPresets.begin(), capturedPresets.end(), [&] (const auto& existing)
+            {
+                return existing.filePath == entry.filePath;
+            }),
+            capturedPresets.end());
+        capturedPresets.insert (capturedPresets.begin(), entry);
+    }
+    saveCapturedPresetsToDisk();
+}
+
+bool BeatGangstaRackAudioProcessor::exportChainPresetsIsolated (const juce::File& chainFile,
+                                                                const juce::File& outFolder,
+                                                                int& outExportedCount,
+                                                                juce::String& statusOut)
+{
+    outExportedCount = 0;
+    auto parsed = juce::JSON::parse (chainFile);
+    if (!parsed.isObject())
+    {
+        statusOut = "[BG-CHAIN-501] Invalid .bgchain JSON file.";
+        return false;
+    }
+
+    auto slotsVar = parsed.getProperty ("slots", juce::var());
+    if (!slotsVar.isArray() || slotsVar.getArray()->isEmpty())
+    {
+        statusOut = "[BG-CHAIN-501] .bgchain contains no plugin slots.";
+        return false;
+    }
+
+    outFolder.createDirectory();
+    const auto scannerExe = findIsolatedScannerExecutable();
+    const auto allKnown = knownPlugins.getTypes();
+    const auto disc = getDiscoveredPlugins();
+
+    int slotIdx = 0;
+    for (const auto& slotVar : *slotsVar.getArray())
+    {
+        ++slotIdx;
+        const juce::String targetPlugin = slotVar.getProperty ("pluginName", "").toString();
+        const juce::String targetCid    = slotVar.getProperty ("vst3Cid", "").toString().trim().toUpperCase();
+        if (targetPlugin.isEmpty()) continue;
+
+        const juce::PluginDescription* matchedDesc = nullptr;
+        for (const auto& d : allKnown)
+        {
+            if (targetCid.length() == 32 && beatgangsta::extractVst3Cid32 (d, juce::File (d.fileOrIdentifier)) == targetCid)
+            {
+                matchedDesc = &d;
+                break;
+            }
+            if (d.name.equalsIgnoreCase (targetPlugin) || d.name.containsIgnoreCase (targetPlugin) || targetPlugin.containsIgnoreCase (d.name))
+            {
+                matchedDesc = &d;
+                break;
+            }
+        }
+        if (matchedDesc == nullptr)
+            continue;
+
+        juce::String tmplB64 = slotVar.getProperty ("templateB64", "").toString();
+        if (tmplB64.isEmpty())
+        {
+            for (const auto& dp : disc)
+            {
+                if (dp.name.equalsIgnoreCase (matchedDesc->name) && dp.presetTemplateB64.isNotEmpty())
+                {
+                    tmplB64 = dp.presetTemplateB64;
+                    break;
+                }
+            }
+        }
+
+        const auto outBase = outFolder.getChildFile (juce::String (slotIdx).paddedLeft ('0', 2) + "_" + sanitizeFileSegment (targetPlugin) + ".vst3preset");
+
+        if (scannerExe.existsAsFile())
+        {
+            auto tempDir = getBridgeDataDir().getChildFile ("tmp_jobs");
+            tempDir.createDirectory();
+            const auto uidTag = juce::String (juce::Time::currentTimeMillis()) + "_" + juce::String (slotIdx);
+            auto reqFile = tempDir.getChildFile ("chain_req_" + uidTag + ".json");
+            auto respFile = tempDir.getChildFile ("chain_resp_" + uidTag + ".json");
+
+            auto* reqObj = new juce::DynamicObject();
+            reqObj->setProperty ("identifier", matchedDesc->fileOrIdentifier);
+            reqObj->setProperty ("name", matchedDesc->name);
+            if (auto xml = matchedDesc->createXml())
+                reqObj->setProperty ("descriptionXml", xml->toString());
+            if (tmplB64.isNotEmpty())
+                reqObj->setProperty ("templateB64", tmplB64);
+            reqObj->setProperty ("applyParameters", slotVar.getProperty ("parameters", juce::var()));
+            reqObj->setProperty ("presetOutPath", outBase.getFullPathName());
+            reqFile.replaceWithText (juce::JSON::toString (juce::var (reqObj)));
+
+            juce::ChildProcess child;
+            juce::StringArray args;
+            args.add (scannerExe.getFullPathName());
+            args.add ("--capture-job");
+            args.add (reqFile.getFullPathName());
+            args.add (respFile.getFullPathName());
+
+            if (child.start (args))
+            {
+                const auto t0 = juce::Time::getMillisecondCounter();
+                while (child.isRunning() && juce::Time::getMillisecondCounter() - t0 < 20000)
+                    juce::Thread::sleep (40);
+                if (child.isRunning())
+                    child.kill();
+
+                auto resp = respFile.existsAsFile() ? juce::JSON::parse (respFile) : juce::var();
+                if (resp.isObject() && (bool) resp.getProperty ("ok", false))
+                    ++outExportedCount;
+            }
+            reqFile.deleteFile();
+            respFile.deleteFile();
+        }
+    }
+
+    statusOut = "Rendered " + juce::String (outExportedCount) + " dialed native preset(s) into " + outFolder.getFullPathName();
+    return outExportedCount > 0;
 }
 
 void BeatGangstaRackAudioProcessor::loadCapturedPresetsFromDisk()

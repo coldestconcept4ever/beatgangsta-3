@@ -1,23 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+IN_APP_TOOLS="$APP_ROOT/.tools"
 TOOLS_DIR="/var/tmp/bg-tools"
 mkdir -p "$TOOLS_DIR/bin" "$TOOLS_DIR/dl"
 
-# 1. CMake 3.31.6 (slim: only cmake + required Modules/Templates)
-if [ ! -x "$TOOLS_DIR/cmake/bin/cmake" ]; then
+# 1. CMake (reuse .tools/cmake only if complete with share/; otherwise fetch slim CMake once into /var/tmp/bg-tools)
+if [ -f "$IN_APP_TOOLS/cmake/bin/cmake" ] && [ -d "$IN_APP_TOOLS/cmake/share" ]; then
+  chmod +x "$IN_APP_TOOLS/cmake/bin/"* || true
+  ln -sf "$IN_APP_TOOLS/cmake/bin/cmake" "$TOOLS_DIR/bin/cmake"
+elif [ ! -x "$TOOLS_DIR/cmake/bin/cmake" ] || [ ! -d "$TOOLS_DIR/cmake/share" ]; then
   echo "[bg-tools] Installing slim CMake 3.31.6 into $TOOLS_DIR/cmake..."
   rm -rf "$TOOLS_DIR/cmake" && mkdir -p "$TOOLS_DIR/cmake"
   curl -fsSL "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz" | \
     tar -xz --strip-components=1 -C "$TOOLS_DIR/cmake" \
       --exclude='*/doc/*' --exclude='*/man/*' --exclude='*/bin/cmake-gui' \
       --exclude='*/bin/ccmake' --exclude='*/bin/cpack' --exclude='*/bin/ctest'
+  chmod +x "$TOOLS_DIR/cmake/bin/"*
+  ln -sf "$TOOLS_DIR/cmake/bin/cmake" "$TOOLS_DIR/bin/cmake"
+else
+  chmod +x "$TOOLS_DIR/cmake/bin/"*
+  ln -sf "$TOOLS_DIR/cmake/bin/cmake" "$TOOLS_DIR/bin/cmake"
 fi
-chmod +x "$TOOLS_DIR/cmake/bin/"*
-ln -sf "$TOOLS_DIR/cmake/bin/cmake" "$TOOLS_DIR/bin/cmake"
 
-# 2. Ninja 1.12.1
-if [ ! -x "$TOOLS_DIR/bin/ninja" ]; then
+# 2. Ninja (reuse bundled .tools/bin/ninja first)
+if [ -f "$IN_APP_TOOLS/bin/ninja" ]; then
+  chmod +x "$IN_APP_TOOLS/bin/ninja" || true
+  ln -sf "$IN_APP_TOOLS/bin/ninja" "$TOOLS_DIR/bin/ninja"
+elif [ ! -x "$TOOLS_DIR/bin/ninja" ]; then
   echo "[bg-tools] Installing Ninja 1.12.1 into $TOOLS_DIR/bin/ninja..."
   curl -fsSL "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-linux.zip" -o "$TOOLS_DIR/dl/ninja.zip"
   python3 -c "
@@ -30,14 +42,18 @@ fi
 chmod +x "$TOOLS_DIR/bin/ninja"
 printf '#!/bin/sh\nexit 0\n' > "$TOOLS_DIR/bin/attrib"
 chmod +x "$TOOLS_DIR/bin/attrib"
+printf '#!/bin/sh\nexit 0\n' > "$TOOLS_DIR/bin/juce_vst3_helper"
+chmod +x "$TOOLS_DIR/bin/juce_vst3_helper"
 
-# 3. LLVM-MinGW 20241217 (slim: x86_64-w64-mingw32 only, skips i686/armv7/aarch64/docs/python)
-if [ ! -x "$TOOLS_DIR/llvm-mingw/bin/x86_64-w64-mingw32-clang++" ]; then
+# 3. LLVM-MinGW 20241217 (slim x86_64 UCRT into /var/tmp/bg-tools/llvm-mingw)
+if [ -x "$IN_APP_TOOLS/llvm-mingw/bin/x86_64-w64-mingw32-clang++" ]; then
+  ln -sfn "$IN_APP_TOOLS/llvm-mingw" "$TOOLS_DIR/llvm-mingw"
+elif [ ! -x "$TOOLS_DIR/llvm-mingw/bin/x86_64-w64-mingw32-clang++" ]; then
   echo "[bg-tools] Installing slim LLVM-MinGW (x86_64 UCRT) into $TOOLS_DIR/llvm-mingw..."
   curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20241217/llvm-mingw-20241217-ucrt-ubuntu-20.04-x86_64.tar.xz" -o "$TOOLS_DIR/dl/llvm-mingw.tar.xz"
   rm -rf "$TOOLS_DIR/llvm-mingw" && mkdir -p "$TOOLS_DIR/llvm-mingw"
   python3 - <<'PYEOF'
-import tarfile, os
+import tarfile
 dst = "/var/tmp/bg-tools/llvm-mingw"
 skip_prefixes = (
     "i686-w64-mingw32/",
@@ -68,7 +84,6 @@ with tarfile.open("/var/tmp/bg-tools/dl/llvm-mingw.tar.xz", "r:xz") as tf:
         if any(rel.startswith(p) for p in skip_prefixes):
             continue
         m.name = rel
-        # Skip non-x86_64 clang runtime libs
         if rel.startswith("lib/clang/") and ("aarch64" in rel or "arm" in rel or "i386" in rel or "i686" in rel):
             continue
         tf.extract(m, dst)
@@ -88,8 +103,10 @@ if [ ! -f "$TOOLS_DIR/x11-sysroot/usr/include/X11/Xlib.h" ]; then
   rm -rf "$TOOLS_DIR/apt" "$TOOLS_DIR/xdebs" "$TOOLS_DIR/x11-sysroot/usr/lib" "$TOOLS_DIR/x11-sysroot/usr/share"
 fi
 
-# 5. JUCE 8.0.4 (slim: only CMakeLists.txt, modules/, extras/Build/)
-if [ ! -f "$TOOLS_DIR/juce/modules/juce_graphics/juce_graphics.h" ]; then
+# 5. JUCE 8.0.4 (reuse .tools/juce only if complete; otherwise slim download)
+if [ -f "$IN_APP_TOOLS/juce/modules/juce_graphics/juce_graphics.h" ]; then
+  ln -sfn "$IN_APP_TOOLS/juce" "$TOOLS_DIR/juce"
+elif [ ! -f "$TOOLS_DIR/juce/modules/juce_graphics/juce_graphics.h" ]; then
   echo "[bg-tools] Installing slim JUCE 8.0.4 into $TOOLS_DIR/juce..."
   rm -rf "$TOOLS_DIR/juce" && mkdir -p "$TOOLS_DIR/juce"
   curl -fsSL "https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.4.tar.gz" | \
@@ -101,26 +118,24 @@ if [ ! -f "$TOOLS_DIR/juce/modules/juce_graphics/juce_graphics.h" ]; then
       --exclude='*/extras/BinaryBuilder/*' --exclude='*/extras/BLOCKS/*'
 fi
 
+# Restore full fast-build patches (-g0 -O0, JUCE_USE_FREETYPE=0, prebuilt juceaide hook, MinGW compat)
 python3 - <<'PYEOF'
 from pathlib import Path
 
-juce = Path('/var/tmp/bg-tools/juce')
+juce = Path('/var/tmp/bg-tools/juce').resolve()
 
-# Patch JUCEModuleSupport.cmake
 ms = juce / 'extras/Build/CMake/JUCEModuleSupport.cmake'
 txt = ms.read_text()
 old = '        if(module_linuxpackages)\n'
 if old in txt and 'AND NOT JUCE_BUILD_HELPER_TOOLS' not in txt:
     ms.write_text(txt.replace(old, '        if(module_linuxpackages AND NOT JUCE_BUILD_HELPER_TOOLS)\n', 1))
 
-# Patch JUCEUtils.cmake
 utils = juce / 'extras/Build/CMake/JUCEUtils.cmake'
 utxt = utils.read_text()
 old_u = 'if((CMAKE_SYSTEM_NAME STREQUAL "Linux") OR (CMAKE_SYSTEM_NAME MATCHES ".*BSD"))'
 if old_u in utxt and 'AND NOT JUCE_BUILD_HELPER_TOOLS' not in utxt:
     utils.write_text(utxt.replace(old_u, 'if(((CMAKE_SYSTEM_NAME STREQUAL "Linux") OR (CMAKE_SYSTEM_NAME MATCHES ".*BSD")) AND NOT JUCE_BUILD_HELPER_TOOLS)', 1))
 
-# Patch juceaide/CMakeLists.txt
 ja = juce / 'extras/Build/juceaide/CMakeLists.txt'
 jtxt = ja.read_text()
 if '/var/tmp/bg-tools/x11-sysroot' not in jtxt:
@@ -165,7 +180,6 @@ if '/var/tmp/bg-tools/x11-sysroot' not in jtxt:
     )
     ja.write_text(jtxt)
 
-# Patch juce_Fonts_linux.cpp for JUCE_USE_FREETYPE=0
 fl = juce / 'modules/juce_graphics/native/juce_Fonts_linux.cpp'
 ftxt = fl.read_text()
 if '#if JUCE_USE_FREETYPE' not in ftxt:
@@ -221,7 +235,6 @@ if '#if JUCE_USE_FREETYPE' not in ftxt:
     )
     fl.write_text(ftxt)
 
-# Patch missing CaretPosition enum in MinGW uiautomation.h
 uia = juce / 'modules/juce_gui_basics/native/accessibility/juce_UIATextProvider_windows.h'
 ut = uia.read_text().replace('\r\n', '\n')
 if 'CaretPosition_Unknown = 0' not in ut and 'auto caretPos = [&]' in ut:
@@ -235,13 +248,11 @@ if 'CaretPosition_Unknown = 0' not in ut and 'auto caretPos = [&]' in ut:
     )
     uia.write_text(ut)
 
-# Fix case-sensitive Windows header include for Linux cross-compilers
 jc = juce / 'modules/juce_core/juce_core.cpp'
 jct = jc.read_text()
 if '<Dbghelp.h>' in jct:
     jc.write_text(jct.replace('<Dbghelp.h>', '<dbghelp.h>'))
 
-# Define missing MinGW NS_E_NO_MORE_SAMPLES constant for Windows Media Audio codec
 wma = juce / 'modules/juce_audio_formats/codecs/juce_WindowsMediaAudioFormat.cpp'
 wt = wma.read_text()
 if '0xC00D0BCFL' not in wt:
@@ -269,5 +280,4 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 EOF
 
 rm -rf "$TOOLS_DIR/dl"
-echo "[bg-tools] Slim toolchain ready at $TOOLS_DIR"
-du -sh "$TOOLS_DIR"/* 2>/dev/null || true
+echo "[bg-tools] Ready at $TOOLS_DIR"

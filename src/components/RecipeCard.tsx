@@ -17,6 +17,8 @@ import { generateAllMidiZip, StudioMidiZipBundle } from '../utils/exportAllMidi'
 import {
   buildBgChainSlots,
   buildRecipePresetFiles,
+  collectRecipeChainPlugins,
+  generateChainPresetsZipBlob,
   generatePresetPowerShellScript,
   generatePresetShellScript,
   uint8ToBase64,
@@ -437,6 +439,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
 
   const [expanded, setExpanded] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isDownloadingPresets, setIsDownloadingPresets] = useState(false);
 
   const [isPushingSync, setIsPushingSync] = useState(false);
   const [syncPin, setSyncPin] = useState<string | null>(null);
@@ -914,12 +917,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
         }
       } catch {}
 
-      const collectedChainPlugins = [
-        ...(recipe.instruments || []).flatMap((inst) =>
-          (inst.fxPlugins || []).map((fx) => ({ ...fx, trackName: inst.name }))
-        ),
-        ...(recipe.masterPlugins || []).map((mp) => ({ ...mp, trackName: 'Master' })),
-      ];
+      const collectedChainPlugins = collectRecipeChainPlugins(recipe);
       const presetFiles = buildRecipePresetFiles(collectedChainPlugins, learnedSchemas);
       const b64List = presetFiles.map((f) => ({
         relativeName: f.fileName,
@@ -966,6 +964,41 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
     } finally {
       setIsDownloadingAll(false);
       setZipProgress(0);
+    }
+  };
+
+  const handleDownloadRecipePresets = async () => {
+    setIsDownloadingPresets(true);
+    try {
+      let learnedSchemas: any[] = [];
+      try {
+        const sRes = await fetch('/api/presets/schemas');
+        if (sRes.ok) {
+          const sJson = await sRes.json();
+          if (Array.isArray(sJson?.schemas)) learnedSchemas = sJson.schemas;
+        }
+      } catch {}
+
+      const collectedChainPlugins = collectRecipeChainPlugins(recipe);
+      const { blob } = await generateChainPresetsZipBlob(
+        recipe.title,
+        recipe.bpm,
+        collectedChainPlugins,
+        learnedSchemas
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${recipe.title.replace(/\s+/g, '_')}_VST_Presets.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      console.error("Failed to generate recipe presets ZIP:", error);
+      alert('Failed to generate VST presets package.');
+    } finally {
+      setIsDownloadingPresets(false);
     }
   };
 
@@ -1203,6 +1236,20 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({ recipe: initialRecipe, i
             {isDownloadingAll || isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Music className="w-4 h-4" />}
             {isDownloadingAll ? (zipProgress > 0 ? `Packing ZIP (${zipProgress}%)...` : t('preparing')) : (stemWavs ? 'Download MIDI + Stems ZIP' : t('download_midi'))}
           </button>
+          <button 
+            onClick={handleDownloadRecipePresets}
+            disabled={isDownloadingPresets || isLoading}
+            className={`w-full sm:w-auto px-8 py-4 rounded-full font-black text-xs uppercase tracking-widest transition-all shadow-xl hover:scale-105 active:scale-95 flex items-center gap-2 justify-center ${
+              theme === 'coldest' || theme === 'chef-mode'
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/30'
+            }`}
+            title="Download ready-to-load .ffp, .vst3preset, and BeatGangsta Rack .bgchain presets for all plugins in this recipe"
+          >
+            {isDownloadingPresets ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            {isDownloadingPresets ? 'Packing Presets...' : 'Download Presets'}
+          </button>
+
           <button 
             onClick={handleExportDawProject}
             disabled={isExportingDawProject || isLoading}

@@ -244,6 +244,7 @@ public:
         syncBtn.setEnabled (!item.isSyncing);
         syncBtn.setButtonText (item.isSyncing ? "Syncing..." : "Sync");
         syncBtn.setPalette (pal.primaryBtnBg, pal.primaryBtnFg);
+        resized();
         repaint();
     }
 
@@ -257,7 +258,7 @@ public:
         g.drawRoundedRectangle (area, 8.0f, 1.0f);
 
         auto textArea = getLocalBounds().reduced (10, 4);
-        const int rightReserve = plugin.inGearRack ? 216 : 294;
+        const int rightReserve = plugin.inGearRack ? 226 : 306;
         auto mainArea = textArea.withTrimmedRight (rightReserve);
 
         g.setColour (pal.heading);
@@ -271,8 +272,8 @@ public:
             sub << "  |  " << plugin.presetExt << " Ready";
         g.drawFittedText (sub, mainArea, juce::Justification::centredLeft, 1);
 
-        // Status Pill Badge
-        const int badgeX = getWidth() - (plugin.inGearRack ? 206 : 284);
+        // Status Pill Badge (strictly non-overlapping with Preset & Sync buttons)
+        const int badgeX = getWidth() - (plugin.inGearRack ? 210 : 290);
         auto badgeArea = juce::Rectangle<float> ((float) badgeX, ((float) getHeight() - 22.0f) * 0.5f, 112.0f, 22.0f);
         g.setColour (plugin.inGearRack ? pal.badgeSuccessBg : pal.badgeWarnBg);
         g.fillRoundedRectangle (badgeArea, 6.0f);
@@ -286,12 +287,14 @@ public:
     {
         if (plugin.inGearRack)
         {
+            syncBtn.setVisible (false);
             presetBtn.setBounds (getWidth() - 86, (getHeight() - 26) / 2, 76, 26);
         }
         else
         {
+            syncBtn.setVisible (true);
             syncBtn.setBounds (getWidth() - 82, (getHeight() - 26) / 2, 72, 26);
-            presetBtn.setBounds (getWidth() - 164, (getHeight() - 26) / 2, 76, 26);
+            presetBtn.setBounds (getWidth() - 166, (getHeight() - 26) / 2, 76, 26);
         }
     }
 
@@ -912,6 +915,9 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
     filterNewBtn.onClick    = [this]() { currentGearFilter = GearFilter::NotUploaded; rebuildFilteredPlugins(); };
     filterSyncedBtn.onClick = [this]() { currentGearFilter = GearFilter::InGearRack; rebuildFilteredPlugins(); };
 
+    addAndMakeVisible (learnAllDriveBtn);
+    learnAllDriveBtn.onClick = [this]() { learnAndSyncAllToDrive(); };
+
     addAndMakeVisible (syncAllBtn);
     syncAllBtn.onClick = [this]() { syncAllUnuploadedPlugins(); };
 
@@ -990,6 +996,7 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
             auto file = chooser.getResult();
             if (file.existsAsFile())
             {
+                lastLoadedChainFile = file;
                 juce::String msg;
                 const bool ok = audioProcessor.loadBgChainFile (file, msg);
                 chainTitleLabel.setText ("Active Chain: " + audioProcessor.getLastChainTitle(), juce::dontSendNotification);
@@ -998,6 +1005,9 @@ BeatGangstaRackAudioProcessorEditor::BeatGangstaRackAudioProcessorEditor (BeatGa
             }
         });
     };
+
+    addAndMakeVisible (renderChainPresetsBtn);
+    renderChainPresetsBtn.onClick = [this]() { exportLoadedChainPresets(); };
 
     addAndMakeVisible (chainTitleLabel);
     chainTitleLabel.setText ("Active Chain: " + audioProcessor.getLastChainTitle(), juce::dontSendNotification);
@@ -1142,6 +1152,7 @@ void BeatGangstaRackAudioProcessorEditor::applyTheme (beatgangsta::VstTheme them
     toggleFoldersBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
     resetFoldersBtn.setColour (juce::TextButton::buttonColourId, themePalette.secondaryBtnBg);
     resetFoldersBtn.setColour (juce::TextButton::textColourOffId, themePalette.secondaryBtnFg);
+    learnAllDriveBtn.setPalette (themePalette.accentSecondary, themePalette.primaryBtnFg);
     syncAllBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
 
     loadPresetPluginBtn.setColour (juce::TextButton::buttonColourId, themePalette.primaryBtnBg);
@@ -1159,6 +1170,7 @@ void BeatGangstaRackAudioProcessorEditor::applyTheme (beatgangsta::VstTheme them
 
     loadChainBtn.setColour (juce::TextButton::buttonColourId, themePalette.primaryBtnBg);
     loadChainBtn.setColour (juce::TextButton::textColourOffId, themePalette.primaryBtnFg);
+    renderChainPresetsBtn.setPalette (themePalette.secondaryBtnBg, themePalette.secondaryBtnFg);
     chainTitleLabel.setColour (juce::Label::textColourId, themePalette.heading);
 
     refreshAdminBtn.setPalette (themePalette.primaryBtnBg, themePalette.primaryBtnFg);
@@ -1337,6 +1349,7 @@ void BeatGangstaRackAudioProcessorEditor::switchTab (ActiveTab tab)
     filterAllBtn.setVisible (isGear);
     filterNewBtn.setVisible (isGear);
     filterSyncedBtn.setVisible (isGear);
+    learnAllDriveBtn.setVisible (isGear);
     syncAllBtn.setVisible (isGear);
     gearListBox.setVisible (isGear);
 
@@ -1359,6 +1372,7 @@ void BeatGangstaRackAudioProcessorEditor::switchTab (ActiveTab tab)
     vaultSampleBox.setVisible (isVault);
 
     loadChainBtn.setVisible (isChains);
+    renderChainPresetsBtn.setVisible (isChains);
     chainTitleLabel.setVisible (isChains);
 
     adminSearchEditor.setVisible (isAdmin);
@@ -1593,7 +1607,9 @@ void BeatGangstaRackAudioProcessorEditor::rebuildFilteredPlugins()
     filterNewBtn.setButtonText ("Not Uploaded (" + juce::String (newCount) + ")");
     filterSyncedBtn.setButtonText ("In Gear Rack (" + juce::String (syncedCount) + ")");
     syncAllBtn.setButtonText ("Sync All (" + juce::String (newCount) + ")");
-    syncAllBtn.setEnabled (newCount > 0 && !isBusySync);
+    syncAllBtn.setEnabled (newCount > 0 && !isBusySync && !isBusyLearnAll);
+    learnAllDriveBtn.setButtonText (isBusyLearnAll ? "Stop Learn" : "Learn All -> Drive (" + juce::String ((int) all.size()) + ")");
+    learnAllDriveBtn.setEnabled (!all.empty() && !isBusySync);
 
     filterAllBtn.setColour (juce::TextButton::buttonColourId,    currentGearFilter == GearFilter::All ? themePalette.primaryBtnBg : themePalette.shellCard);
     filterAllBtn.setColour (juce::TextButton::textColourOffId, currentGearFilter == GearFilter::All ? themePalette.primaryBtnFg : themePalette.subtext);
@@ -1754,6 +1770,252 @@ void BeatGangstaRackAudioProcessorEditor::syncAllUnuploadedPlugins()
             isBusySync = false;
             fetchUserGearRackAsync();
             updateStatusBanner ("Completed Sync All: synced " + juce::String (totalSynced) + " plugins + preset schemas!");
+        });
+    });
+}
+
+void BeatGangstaRackAudioProcessorEditor::learnAndSyncAllToDrive()
+{
+    if (isBusyLearnAll)
+    {
+        learnCancelFlag.store (true);
+        updateStatusBanner ("Stopping 1-by-1 preset learner cleanly after current plugin...");
+        return;
+    }
+
+    auto sess = audioProcessor.getSessionState();
+    if (sess.vstToken.isEmpty())
+    {
+        updateStatusBanner ("Please sign in with Google first so BeatGangsta can save presets into your Google Drive.", true);
+        return;
+    }
+
+    auto allPlugins = audioProcessor.getDiscoveredPlugins();
+    if (allPlugins.empty())
+    {
+        updateStatusBanner ("Click 'Scan VST Folders' first so BeatGangsta can find your installed VST3 plugins.", true);
+        return;
+    }
+
+    closeNativePluginGuiWindow();
+    audioProcessor.closeHostedPluginForPreset();
+
+    isBusyLearnAll = true;
+    learnCancelFlag.store (false);
+    learnAllDriveBtn.setPalette (themePalette.badgeErrorBg, themePalette.badgeErrorFg);
+    rebuildFilteredPlugins();
+
+    auto alive = aliveFlag;
+    workerPool.addJob ([this, alive, sess, allPlugins]()
+    {
+        int learnedCount = 0;
+        int driveSavedCount = 0;
+        int skippedCount = 0;
+        const int totalCount = (int) allPlugins.size();
+
+        for (int idx = 0; idx < totalCount; ++idx)
+        {
+            if (!*alive || learnCancelFlag.load())
+                break;
+
+            auto item = allPlugins[(size_t) idx];
+            if (audioProcessor.getQuarantinedFiles().contains (item.identifier))
+            {
+                ++skippedCount;
+                continue;
+            }
+
+            juce::MessageManager::callAsync ([this, alive, idx, totalCount, name = item.name]()
+            {
+                if (!*alive) return;
+                updateStatusBanner ("Learning & Auto-Closing [" + juce::String (idx + 1) + "/" + juce::String (totalCount)
+                                    + "]: " + name + " -> saving preset & schema to Drive...");
+            });
+
+            // Prepare local default preset file path
+            juce::String cleanSeg;
+            for (int c = 0; c < item.name.length(); ++c)
+            {
+                auto ch = item.name[c];
+                if (juce::CharacterFunctions::isLetterOrDigit (ch) || ch == '_' || ch == '-') cleanSeg << ch;
+                else if (ch == ' ') cleanSeg << '_';
+            }
+            if (cleanSeg.isEmpty()) cleanSeg = "Plugin";
+
+            auto outDir = BeatGangstaRackAudioProcessor::getCapturedPresetsDir().getChildFile (cleanSeg);
+            auto presetFile = outDir.getChildFile (cleanSeg + "_BG_Default.vst3preset");
+
+            // Open 1 plugin in isolated subprocess -> extract params + .vst3preset/.ffp -> immediately close/unload
+            juce::String capErr;
+            if (!item.schemaLearned || item.presetTemplateB64.isEmpty() || !presetFile.existsAsFile())
+            {
+                if (!audioProcessor.capturePluginSchemaIsolated (item, presetFile, capErr, &learnCancelFlag))
+                {
+                    if (learnCancelFlag.load())
+                        break;
+                    ++skippedCount;
+                    audioProcessor.logDiagnostic ("BG-LEARN-701", "Skipped Faulty VST in Batch",
+                                                  "BeatGangsta closed/quarantined this plugin cleanly without crashing the Rack.",
+                                                  item.name + " | " + capErr, true);
+                    continue;
+                }
+            }
+            else
+            {
+                // Already learned: still materialize local preset file cleanly if missing
+                auto target = presetFile.withFileExtension (item.presetExt.isNotEmpty() ? item.presetExt : ".vst3preset");
+                if (!target.existsAsFile() && item.presetTemplateB64.isNotEmpty())
+                {
+                    juce::MemoryBlock decoded;
+                    juce::MemoryOutputStream mos (decoded, false);
+                    if (juce::Base64::convertFromBase64 (mos, item.presetTemplateB64) && decoded.getSize() > 0)
+                    {
+                        target.getParentDirectory().createDirectory();
+                        target.replaceWithData (decoded.getData(), decoded.getSize());
+                    }
+                }
+            }
+
+            if (item.presetExt.isNotEmpty())
+                presetFile = presetFile.withFileExtension (item.presetExt);
+
+            audioProcessor.updateDiscoveredPluginSchema (item);
+            ++learnedCount;
+
+            // 1) Sync into BeatGangsta Gear Rack (user_plugins + vst_cache + exact parameter names)
+            {
+                juce::Array<juce::var> arr;
+                auto* pObj = new juce::DynamicObject();
+                pObj->setProperty ("name", item.name);
+                pObj->setProperty ("vendor", item.manufacturer);
+                pObj->setProperty ("version", item.version);
+                pObj->setProperty ("category", item.category);
+                pObj->setProperty ("format", item.format);
+                pObj->setProperty ("uid", item.vst3Cid32.isNotEmpty() ? item.vst3Cid32 : item.uidHex);
+                pObj->setProperty ("vst3Cid", item.vst3Cid32);
+                pObj->setProperty ("presetExt", item.presetExt);
+                if (item.presetTemplateB64.isNotEmpty())
+                    pObj->setProperty ("templateB64", item.presetTemplateB64);
+                pObj->setProperty ("parameters", item.parametersJson);
+                arr.add (juce::var (pObj));
+
+                auto* root = new juce::DynamicObject();
+                root->setProperty ("plugins", arr);
+                int rStatus = 0;
+                juce::String rErr;
+                performHttpJson ("POST", sess.serverUrl + "/api/vst/research-and-sync",
+                                 sess.vstToken, juce::JSON::toString (juce::var (root)), rStatus, rErr);
+            }
+
+            // 2) Upload binary preset + full parameter schema -> BeatGangsta DB + Google Drive BeatGangsta_Presets/
+            bool syncedDrive = false;
+            {
+                auto* body = new juce::DynamicObject();
+                body->setProperty ("pluginName", item.name);
+                body->setProperty ("vendor", item.manufacturer);
+                body->setProperty ("vst3Cid", item.vst3Cid32);
+                body->setProperty ("presetName", cleanSeg + "_BG_Default");
+                body->setProperty ("presetExt", item.presetExt.isNotEmpty() ? item.presetExt : ".vst3preset");
+                body->setProperty ("pluginVersion", item.version);
+                body->setProperty ("version", item.version);
+                if (item.presetTemplateB64.isNotEmpty())
+                    body->setProperty ("templateB64", item.presetTemplateB64);
+                body->setProperty ("parameters", item.parametersJson);
+
+                int tStatus = 0;
+                juce::String tErr;
+                auto tRes = performHttpJson ("POST", sess.serverUrl + "/api/vst/preset-templates",
+                                             sess.vstToken, juce::JSON::toString (juce::var (body)), tStatus, tErr);
+                if (tStatus < 400)
+                {
+                    syncedDrive = (bool) tRes.getProperty ("driveSynced", false);
+                    if (syncedDrive)
+                        ++driveSavedCount;
+                }
+            }
+
+            audioProcessor.recordCapturedPresetEntry (
+                item,
+                cleanSeg + "_BG_Default",
+                presetFile,
+                item.parameterCount,
+                item.presetExt,
+                syncedDrive);
+
+            juce::StringArray keys;
+            keys.add (item.canonicalKey);
+            keys.add (item.canonicalName);
+
+            juce::MessageManager::callAsync ([this, alive, keys]()
+            {
+                if (!*alive) return;
+                audioProcessor.markPluginsUploadedToGearRack (keys);
+                capturedPresetsCache = audioProcessor.getCapturedPresets();
+                capturedPresetBox.updateContent();
+                rebuildFilteredPlugins();
+            });
+        }
+
+        // 3) Upload Gear_Preset_Map.json manifest to Google Drive BeatGangsta_Presets/
+        auto mapFile = BeatGangstaRackAudioProcessor::getBridgeDataDir().getChildFile ("Gear_Preset_Map.json");
+        if (mapFile.existsAsFile())
+        {
+            auto* mapBody = new juce::DynamicObject();
+            mapBody->setProperty ("mapJsonText", mapFile.loadFileAsString());
+            int mStatus = 0;
+            juce::String mErr;
+            performHttpJson ("POST", sess.serverUrl + "/api/vst/preset-map",
+                             sess.vstToken, juce::JSON::toString (juce::var (mapBody)), mStatus, mErr);
+        }
+
+        const bool wasCancelled = learnCancelFlag.load();
+        juce::MessageManager::callAsync ([this, alive, learnedCount, driveSavedCount, skippedCount, wasCancelled]()
+        {
+            if (!*alive) return;
+            isBusyLearnAll = false;
+            learnCancelFlag.store (false);
+            learnAllDriveBtn.setPalette (themePalette.accentSecondary, themePalette.primaryBtnFg);
+            rebuildFilteredPlugins();
+            capturedPresetsCache = audioProcessor.getCapturedPresets();
+            capturedPresetBox.updateContent();
+            capturedPresetBox.repaint();
+            fetchUserGearRackAsync();
+
+            juce::String msg = wasCancelled ? "Stopped preset learning early: " : "All Done! ";
+            msg << "Learned " << juce::String (learnedCount) << " plugin(s), saved "
+                << juce::String (driveSavedCount) << " preset(s) to Google Drive BeatGangsta_Presets/";
+            if (skippedCount > 0)
+                msg << " (" << juce::String (skippedCount) << " skipped/quarantined safely)";
+            msg << ".";
+            updateStatusBanner (msg);
+        });
+    });
+}
+
+void BeatGangstaRackAudioProcessorEditor::exportLoadedChainPresets()
+{
+    if (!lastLoadedChainFile.existsAsFile())
+    {
+        updateStatusBanner ("Load a .bgchain file first, then click Export .vst3preset Files.", true);
+        return;
+    }
+
+    const auto outDir = BeatGangstaRackAudioProcessor::getCapturedPresetsDir()
+                            .getChildFile ("Chain_Exports")
+                            .getChildFile (lastLoadedChainFile.getFileNameWithoutExtension());
+    updateStatusBanner ("Rendering dialed .vst3preset / .ffp files one-by-one from " + lastLoadedChainFile.getFileName() + "...");
+
+    auto alive = aliveFlag;
+    auto chainFile = lastLoadedChainFile;
+    workerPool.addJob ([this, alive, chainFile, outDir]()
+    {
+        int exported = 0;
+        juce::String msg;
+        const bool ok = audioProcessor.exportChainPresetsIsolated (chainFile, outDir, exported, msg);
+        juce::MessageManager::callAsync ([this, alive, ok, msg]()
+        {
+            if (!*alive) return;
+            updateStatusBanner (msg, !ok);
         });
     });
 }
@@ -1931,6 +2193,7 @@ void BeatGangstaRackAudioProcessorEditor::captureAndSyncPresetAsync()
         body->setProperty ("vst3Cid", info.vst3Cid32);
         body->setProperty ("presetName", presetName);
         body->setProperty ("presetExt", ext);
+        body->setProperty ("pluginVersion", info.version);
         body->setProperty ("version", info.version);
         body->setProperty ("templateB64", templateB64);
         body->setProperty ("parameters", paramsJson);
@@ -2785,12 +3048,14 @@ void BeatGangstaRackAudioProcessorEditor::resized()
     if (currentTab == ActiveTab::GearRack)
     {
         auto topBar = content.removeFromTop (30);
-        scanFoldersBtn.setBounds (topBar.removeFromLeft (142));
+        scanFoldersBtn.setBounds (topBar.removeFromLeft (134));
         topBar.removeFromLeft (6);
-        addFolderBtn.setBounds (topBar.removeFromLeft (106));
+        addFolderBtn.setBounds (topBar.removeFromLeft (98));
         topBar.removeFromLeft (6);
-        toggleFoldersBtn.setBounds (topBar.removeFromLeft (104));
-        syncAllBtn.setBounds (topBar.removeFromRight (146));
+        toggleFoldersBtn.setBounds (topBar.removeFromLeft (96));
+        syncAllBtn.setBounds (topBar.removeFromRight (126));
+        topBar.removeFromRight (6);
+        learnAllDriveBtn.setBounds (topBar.removeFromRight (184));
 
         content.removeFromTop (8);
 
@@ -2877,7 +3142,10 @@ void BeatGangstaRackAudioProcessorEditor::resized()
     // Tab 4: Chains
     else if (currentTab == ActiveTab::Chains)
     {
-        loadChainBtn.setBounds (content.removeFromTop (34).removeFromLeft (240));
+        auto topBar = content.removeFromTop (34);
+        loadChainBtn.setBounds (topBar.removeFromLeft (230));
+        topBar.removeFromLeft (8);
+        renderChainPresetsBtn.setBounds (topBar.removeFromLeft (206));
         content.removeFromTop (8);
         chainTitleLabel.setBounds (content.removeFromTop (24));
     }

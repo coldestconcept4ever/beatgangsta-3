@@ -155,6 +155,51 @@ async function getOrCreateDriveFolderServer(
   return String(created.id);
 }
 
+async function upsertDriveFileInFolderServer(
+  folderId: string,
+  fileName: string,
+  mimeType: string,
+  bytesBuffer: Buffer,
+  description: string,
+  accessToken: string
+): Promise<string | null> {
+  const safeName = fileName.replace(/'/g, "\\'");
+  const q = `name = '${safeName}' and '${folderId}' in parents and trashed = false`;
+  const listRes = await driveJsonFetch(
+    `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&spaces=drive`,
+    accessToken
+  );
+  let existingId: string | null = null;
+  if (listRes.ok) {
+    const lj: any = await listRes.json().catch(() => ({}));
+    if (Array.isArray(lj.files) && lj.files.length > 0 && lj.files[0]?.id) {
+      existingId = String(lj.files[0].id);
+    }
+  }
+
+  const boundary = "-------bgpresetup314159265";
+  const metadata: any = existingId
+    ? { name: fileName, mimeType, description }
+    : { name: fileName, parents: [folderId], mimeType, description };
+  const head =
+    `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+    `\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`;
+  const tail = `\r\n--${boundary}--`;
+  const body = Buffer.concat([Buffer.from(head, "utf8"), bytesBuffer, Buffer.from(tail, "utf8")]);
+
+  const url = existingId
+    ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=multipart`
+    : `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`;
+  const upRes = await driveJsonFetch(url, accessToken, {
+    method: existingId ? "PATCH" : "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  if (!upRes.ok) return existingId;
+  const upJson: any = await upRes.json().catch(() => ({}));
+  return upJson?.id ? String(upJson.id) : existingId;
+}
+
 async function findDriveVaultRoot(accessToken: string): Promise<string | null> {
   const q = `name = '${DRIVE_VAULT_ROOT_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
   const res = await driveJsonFetch(
@@ -647,7 +692,7 @@ export function registerVstBridgeRoutes(app: Express, deps: VstBridgeDeps) {
             tier: String(c.tier || ""),
             description: String(c.description || "Studio audio plugin."),
             features: c.features ? JSON.parse(String(c.features)) : ["Loaded from BeatGangsta Cache"],
-            parameters: Array.from(new Set([...cachedParams, ...scannedNames])).slice(0, 128),
+            parameters: Array.from(new Set([...cachedParams, ...scannedNames])).slice(0, 256),
             researchSource: "vst_cache",
           };
           continue;
@@ -723,7 +768,7 @@ CRITICAL RULES:
               const scannedNames = item.scannedParameters.map((sp: any) => String(sp?.name || "")).filter(Boolean);
               const combinedParams = Array.from(
                 new Set([...(Array.isArray(aiItem?.parameters) ? aiItem.parameters : []), ...scannedNames])
-              ).slice(0, 128);
+              ).slice(0, 256);
 
               resolved[origIdx] = {
                 vendor: item.vendor,
@@ -765,7 +810,7 @@ CRITICAL RULES:
               tier: "",
               description: `${item.vendor} ${item.name} scanned directly from BeatGangsta Rack (${item.format}).`,
               features: [`${scannedNames.length} scanned software GUI parameters`],
-              parameters: scannedNames.slice(0, 128),
+              parameters: scannedNames.slice(0, 256),
               researchSource: "vst_scanner_fallback",
             };
           }
@@ -1368,12 +1413,14 @@ CRITICAL RULES:
         presetExt,
         presetName,
         pluginVersion,
+        version,
         templateB64,
         parameters,
       } = req.body || {};
 
       const cleanPluginName = String(pluginName || "").trim();
       const cleanTemplateB64 = String(templateB64 || "").trim();
+      const resolvedVersion = String(pluginVersion || version || "").trim();
       if (!cleanPluginName) {
         return res.status(400).json({ error: "pluginName is required." });
       }
@@ -1402,31 +1449,14 @@ CRITICAL RULES:
         try {
           const presetRootId = await getOrCreateDriveFolderServer("BeatGangsta_Presets", undefined, accessToken);
           const binaryBuf = Buffer.from(cleanTemplateB64, "base64");
-          const boundary = "-------bgpresetup314159265";
-          const metadata = {
-            name: presetFileName,
-            parents: [presetRootId],
-            mimeType: "application/octet-stream",
-            description: `BeatGangsta learned preset for ${cleanPluginName} (${vst3Cid || "VST3"})`,
-          };
-          const head =
-            `\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-            `\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`;
-          const tail = `\r\n--${boundary}--`;
-          const body = Buffer.concat([Buffer.from(head, "utf8"), binaryBuf, Buffer.from(tail, "utf8")]);
-          const upRes = await driveJsonFetch(
-            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
-            accessToken,
-            {
-              method: "POST",
-              headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
-              body,
-            }
+          driveFileId = await upsertDriveFileInFolderServer(
+            presetRootId,
+            presetFileName,
+            "application/octet-stream",
+            binaryBuf,
+            `BeatGangsta learned preset for ${cleanPluginName} (${vst3Cid || "VST3"})`,
+            accessToken
           );
-          if (upRes.ok) {
-            const upJson: any = await upRes.json();
-            driveFileId = upJson?.id ? String(upJson.id) : null;
-          }
         } catch (driveErr) {
           console.warn("[VST PRESET DRIVE] Drive preset mirror note:", driveErr);
         }
@@ -1462,21 +1492,75 @@ CRITICAL RULES:
           cleanParams.length,
           JSON.stringify(cleanParams),
           cleanTemplateB64 || null,
-          String(pluginVersion || "").trim() || null,
+          resolvedVersion || null,
           driveFileId,
           now,
         ],
       });
+
+      if (cleanParams.length > 0) {
+        const paramNames = Array.from(new Set(cleanParams.map((p) => p.name).filter(Boolean))).slice(0, 256);
+        await db.execute({
+          sql: `INSERT INTO user_plugins (uid, vendor, name, type, version, tier, parameters, description, features)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(uid, vendor, name) DO UPDATE SET
+                  parameters = CASE WHEN json_array_length(COALESCE(user_plugins.parameters, '[]')) < ? THEN excluded.parameters ELSE user_plugins.parameters END,
+                  version = COALESCE(NULLIF(excluded.version, ''), user_plugins.version),
+                  last_modified = CURRENT_TIMESTAMP`,
+          args: [
+            vst.uid,
+            String(vendor || "VST3"),
+            cleanPluginName,
+            "Creative FX",
+            resolvedVersion,
+            "",
+            JSON.stringify(paramNames),
+            `${String(vendor || "VST3")} ${cleanPluginName} learned by BeatGangsta Rack.`,
+            JSON.stringify([`${paramNames.length} learned GUI parameters`]),
+            paramNames.length,
+          ],
+        }).catch(() => {});
+      }
 
       return res.json({
         success: true,
         schemaId,
         presetFileName,
         driveFileId,
+        driveSynced: Boolean(driveFileId),
         paramCount: cleanParams.length,
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || "Failed saving preset template" });
+    }
+  });
+
+  app.post("/api/vst/preset-map", async (req: any, res: Response) => {
+    try {
+      const vst = await resolveVstSession(req, deps);
+      if (!vst) return res.status(401).json({ error: "VST authentication required." });
+
+      const rawText = String(req.body?.mapJsonText || "").trim();
+      if (!rawText) return res.status(400).json({ error: "mapJsonText is required." });
+
+      const accessToken = await getFreshGoogleTokenForAccount(vst.uid, vst.email, vst, deps);
+      if (!accessToken) {
+        return res.json({ success: true, driveSynced: false, reason: "No Drive token linked" });
+      }
+
+      const presetRootId = await getOrCreateDriveFolderServer("BeatGangsta_Presets", undefined, accessToken);
+      const driveFileId = await upsertDriveFileInFolderServer(
+        presetRootId,
+        "Gear_Preset_Map.json",
+        "application/json",
+        Buffer.from(rawText, "utf8"),
+        "BeatGangsta Rack Master Plugin & Parameter Schema Map",
+        accessToken
+      );
+
+      return res.json({ success: true, driveSynced: Boolean(driveFileId), driveFileId });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || "Failed mirroring Gear_Preset_Map.json" });
     }
   });
 

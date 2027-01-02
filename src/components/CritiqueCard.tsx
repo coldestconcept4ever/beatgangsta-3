@@ -10,6 +10,10 @@ import { Loader2, Search, CheckCircle2, AlertCircle, Download, RefreshCw, Layers
 import { PluginBubble } from './PluginBubble';
 import { CritiqueHTMLTemplate } from './CritiqueHTMLTemplate';
 import { StudioCopilotChat } from './StudioCopilotChat';
+import {
+  collectCritiqueChainPlugins,
+  generateChainPresetsZipBlob,
+} from '../utils/presetBinaryEngine';
 
 // Dynamically import heavy libraries
 const getRenderToStaticMarkup = () => import('react-dom/server').then(m => m.renderToStaticMarkup);
@@ -267,6 +271,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [isExportingDawProject, setIsExportingDawProject] = useState(false);
+  const [isDownloadingPresets, setIsDownloadingPresets] = useState(false);
   const [regeneratingPluginId, setRegeneratingPluginId] = useState<string | null>(null);
   const [refreshPools, setRefreshPools] = useState<Record<string, string[]>>({});
   const [showCopilot, setShowCopilot] = useState(false);
@@ -521,6 +526,41 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
       alert(t('failed_export_dawproject', 'Failed to export .dawproject'));
     } finally {
       setIsExportingDawProject(false);
+    }
+  };
+
+  const handleDownloadCritiquePresets = async () => {
+    setIsDownloadingPresets(true);
+    try {
+      let learnedSchemas: any[] = [];
+      try {
+        const sRes = await fetch('/api/presets/schemas');
+        if (sRes.ok) {
+          const sJson = await sRes.json();
+          if (Array.isArray(sJson?.schemas)) learnedSchemas = sJson.schemas;
+        }
+      } catch {}
+
+      const collectedChainPlugins = collectCritiqueChainPlugins(critique);
+      const { blob } = await generateChainPresetsZipBlob(
+        critique.title,
+        critique.estimatedBPM || 120,
+        collectedChainPlugins,
+        learnedSchemas
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${critique.title.replace(/\s+/g, '_')}_Critique_Presets.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      console.error("Critique Preset Export failed:", error);
+      alert('Failed to generate critique VST presets package.');
+    } finally {
+      setIsDownloadingPresets(false);
     }
   };
 
@@ -1003,6 +1043,20 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({ critique: initialCri
             </button>
           )}
           
+          <button 
+            onClick={handleDownloadCritiquePresets}
+            disabled={isDownloadingPresets}
+            className={`shrink-0 px-3 py-1.5 rounded-full font-black text-[10px] uppercase tracking-widest transition-all shadow-md hover:scale-105 active:scale-95 flex items-center gap-1.5 ${
+              theme === 'coldest'
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-400/30'
+            }`}
+            title="Download .ffp, .vst3preset, and BeatGangsta Rack .bgchain presets for all chains in this critique"
+          >
+            {isDownloadingPresets ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+            {isDownloadingPresets ? 'Packing Presets...' : 'Download Presets'}
+          </button>
+
           <button 
             onClick={handleExportReaperMarkers}
             className={`shrink-0 px-3 py-1.5 rounded-full font-black text-[10px] uppercase tracking-widest transition-all shadow-md hover:scale-105 active:scale-95 flex items-center gap-1.5 ${

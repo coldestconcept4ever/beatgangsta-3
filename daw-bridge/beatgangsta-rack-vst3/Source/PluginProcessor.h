@@ -73,7 +73,24 @@ public:
     std::vector<beatgangsta::DiscoveredVstItem> getDiscoveredPlugins() const;
     std::vector<beatgangsta::BeatGangstaGearItem> getServerGearRack() const;
 
-    // Real PC VST3 Preset Creator & Live Host
+    // Real PC VST3 Preset Creator, Isolated Batch Learner & Live Host
+    static juce::File findIsolatedScannerExecutable();
+    bool capturePluginSchemaIsolated (beatgangsta::DiscoveredVstItem& item,
+                                      const juce::File& presetOutFile,
+                                      juce::String& errOut,
+                                      const std::atomic<bool>* cancelFlagPtr = nullptr);
+    void updateDiscoveredPluginSchema (const beatgangsta::DiscoveredVstItem& updated);
+    void recordCapturedPresetEntry (const beatgangsta::DiscoveredVstItem& item,
+                                    const juce::String& presetName,
+                                    const juce::File& presetFile,
+                                    int paramCount,
+                                    const juce::String& ext,
+                                    bool syncedToDrive);
+    bool exportChainPresetsIsolated (const juce::File& chainFile,
+                                     const juce::File& outFolder,
+                                     int& outExportedCount,
+                                     juce::String& statusOut);
+
     bool openHostedPluginForPreset (const beatgangsta::DiscoveredVstItem& item, juce::String& errOut);
     void closeHostedPluginForPreset();
     bool hasHostedPresetPlugin() const;

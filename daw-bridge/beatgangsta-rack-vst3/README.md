@@ -18,3 +18,11 @@
 2. Click **Sign in with Google** (or click **Copy VST Token** on beatgangsta.com Stage 3 and paste into **Token**).
 3. Click **Scan Installed VST3s**, add extra VST folders with **+ Add Folder**, and click **Sync** / **Sync All** to add unuploaded plugins to your Gear Rack.
 4. Switch to the **Drum Vault** tab to audition and upload one-shots directly to your Google Drive Sample Vault.
+
+## Rebuilding Windows Prebuilts Safely (Linux Container)
+Because the build container has 4 GB RAM and 0 swap, always use `-j 1`, `-O1 -g0`, and run the cached steps separately (never `--clean` mid-build):
+1. `bash rebuild_win64_prebuilt.sh toolchain`
+2. `bash rebuild_win64_prebuilt.sh configure`
+3. `bash rebuild_win64_prebuilt.sh rack`
+4. `bash rebuild_win64_prebuilt.sh scanner && bash rebuild_win64_prebuilt.sh package`
+

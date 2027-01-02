@@ -96,8 +96,15 @@ target_link_libraries(BeatGangstaRack
 )
 
 if(MINGW)
-  # Ensure standalone EXE & VST3 bundle link C++/pthread runtimes statically so no extra DLLs are needed on Windows
+  # Ensure standalone EXE, VST3 bundle & Scanner link C++/pthread runtimes statically and embed ComCtl32 v6 manifest (TaskDialogIndirect)
   target_sources(BeatGangstaRack PRIVATE Source/MinGWCompat.cpp)
+  if(TARGET BeatGangstaRack_Standalone)
+    target_sources(BeatGangstaRack_Standalone PRIVATE Resources/BeatGangstaRack_exe.rc)
+  endif()
+  if(TARGET BeatGangstaRack_VST3)
+    target_sources(BeatGangstaRack_VST3 PRIVATE Resources/BeatGangstaRack_dll.rc)
+  endif()
+
   set(BG_MINGW_WIN32_LIBS
     ws2_32 wininet winmm version shlwapi advapi32 user32 gdi32 shell32
     ole32 oleaut32 uuid comdlg32 comctl32 imm32 dwmapi vfw32 dbghelp
@@ -120,6 +127,7 @@ juce_add_console_app(BeatGangstaScanner
 target_sources(BeatGangstaScanner
   PRIVATE
     Source/ScannerMain.cpp
+    Source/SteinbergPresetWriter.h
 )
 
 target_compile_definitions(BeatGangstaScanner
@@ -136,5 +144,8 @@ target_link_libraries(BeatGangstaScanner
 )
 
 if(MINGW)
+  target_sources(BeatGangstaScanner PRIVATE Source/MinGWCompat.cpp Resources/BeatGangstaRack_exe.rc)
   target_link_options(BeatGangstaScanner PRIVATE -static -static-libgcc -static-libstdc++)
+  target_link_libraries(BeatGangstaScanner PRIVATE ${BG_MINGW_WIN32_LIBS})
 endif()
+

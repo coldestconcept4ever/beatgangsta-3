@@ -1,4 +1,4 @@
-import type { PresetCapabilityTier, PluginPresetSchemaRecord } from '../types';
+import type { BeatRecipe, MixCritique, PresetCapabilityTier, PluginPresetSchemaRecord } from '../types';
 
 export interface ProQ3BandSpec {
   enabled: boolean;
@@ -438,22 +438,258 @@ export function generatePresetShellScript(
   return lines.join('\n');
 }
 
+function canonPluginNameForMatch(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\((vst3|vst2|vst|au|aax|x64|x86|64-bit|64bit|mono|stereo)\)/gi, '')
+    .replace(/\[(vst3|au|64)\]/gi, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+export function findMatchingLearnedSchema(
+  pluginName: string,
+  learnedSchemas: PluginPresetSchemaRecord[] = []
+): PluginPresetSchemaRecord | undefined {
+  const lower = String(pluginName || '').toLowerCase().trim();
+  const canon = canonPluginNameForMatch(pluginName);
+  if (!lower && !canon) return undefined;
+
+  return (
+    learnedSchemas.find((s) => s.pluginName.toLowerCase().trim() === lower) ||
+    learnedSchemas.find((s) => {
+      const sc = canonPluginNameForMatch(s.pluginName);
+      return Boolean(canon && sc && (sc === canon || sc.includes(canon) || canon.includes(sc)));
+    }) ||
+    learnedSchemas.find(
+      (s) =>
+        s.pluginName.toLowerCase().includes(lower) ||
+        lower.includes(s.pluginName.toLowerCase())
+    )
+  );
+}
+
+export interface ChainPluginInput {
+  trackName?: string;
+  name: string;
+  purpose?: string;
+  deepDive?: Array<{ parameter: string; value: string; explanation?: string }>;
+}
+
+export function collectRecipeChainPlugins(recipe: BeatRecipe): ChainPluginInput[] {
+  const collected: ChainPluginInput[] = [];
+  if (!recipe) return collected;
+
+  for (const inst of recipe.instruments || []) {
+    if (inst.plugin && Array.isArray(inst.deepDive) && inst.deepDive.length > 0) {
+      collected.push({
+        trackName: inst.name,
+        name: inst.plugin,
+        purpose: inst.sourceSoundGoal || 'Virtual Instrument',
+        deepDive: inst.deepDive,
+      });
+    }
+    for (const fx of inst.fxPlugins || []) {
+      collected.push({
+        trackName: inst.name,
+        name: fx.name,
+        purpose: fx.purpose,
+        deepDive: fx.deepDive,
+      });
+    }
+  }
+
+  if (recipe.drumKitAdvice) {
+    const dk = recipe.drumKitAdvice;
+    const drumGroups = [
+      { label: 'Kick', vObj: dk.kickVirtualInstrumentObj, fx: dk.kickFXPlugins },
+      { label: 'Snare', vObj: dk.snareVirtualInstrumentObj, fx: dk.snareFXPlugins },
+      { label: 'HiHat', vObj: dk.hiHatVirtualInstrumentObj, fx: dk.hiHatFXPlugins },
+      { label: 'Clap', vObj: dk.clapVirtualInstrumentObj, fx: dk.clapFXPlugins },
+      { label: 'Bass_808', vObj: dk.bassVirtualInstrumentObj, fx: dk.bassFXPlugins },
+    ];
+    for (const g of drumGroups) {
+      if (g.vObj?.name) {
+        collected.push({
+          trackName: g.label,
+          name: g.vObj.name,
+          purpose: `${g.label} Sound Design`,
+          deepDive: g.vObj.deepDive,
+        });
+      }
+      for (const fx of g.fx || []) {
+        collected.push({
+          trackName: g.label,
+          name: fx.name,
+          purpose: fx.purpose,
+          deepDive: fx.deepDive,
+        });
+      }
+    }
+  }
+
+  for (const bus of recipe.busses || []) {
+    for (const fx of bus.fxPlugins || []) {
+      collected.push({
+        trackName: `Bus_${bus.name}`,
+        name: fx.name,
+        purpose: fx.purpose,
+        deepDive: fx.deepDive,
+      });
+    }
+  }
+
+  const voxSets = [recipe.gangstaVox, recipe.vocalElements].filter(Boolean);
+  for (const vox of voxSets) {
+    if (!vox) continue;
+    if (vox.trackingChain?.unisonPlugin) {
+      collected.push({
+        trackName: 'Vocal_Unison',
+        name: vox.trackingChain.unisonPlugin.name,
+        purpose: vox.trackingChain.unisonPlugin.purpose,
+        deepDive: vox.trackingChain.unisonPlugin.deepDive,
+      });
+    }
+    for (const fx of vox.trackingChain?.inserts || []) {
+      collected.push({ trackName: 'Vocal_Tracking', name: fx.name, purpose: fx.purpose, deepDive: fx.deepDive });
+    }
+    for (const fx of vox.trackingChain?.aux1 || []) {
+      collected.push({ trackName: 'Vocal_Aux1', name: fx.name, purpose: fx.purpose, deepDive: fx.deepDive });
+    }
+    for (const fx of vox.trackingChain?.aux2 || []) {
+      collected.push({ trackName: 'Vocal_Aux2', name: fx.name, purpose: fx.purpose, deepDive: fx.deepDive });
+    }
+    for (const vt of vox.vocalTracks || []) {
+      if (vt.plugin && Array.isArray(vt.deepDive) && vt.deepDive.length > 0) {
+        collected.push({
+          trackName: vt.name,
+          name: vt.plugin,
+          purpose: vt.sourceSoundGoal || 'Vocal Track Instrument',
+          deepDive: vt.deepDive,
+        });
+      }
+      for (const fx of vt.fxPlugins || []) {
+        collected.push({ trackName: vt.name, name: fx.name, purpose: fx.purpose, deepDive: fx.deepDive });
+      }
+    }
+  }
+
+  for (const mp of recipe.masterPlugins || []) {
+    collected.push({
+      trackName: 'Master',
+      name: mp.name,
+      purpose: mp.purpose,
+      deepDive: mp.deepDive,
+    });
+  }
+
+  return collected;
+}
+
+export function collectCritiqueChainPlugins(critique: MixCritique): ChainPluginInput[] {
+  const collected: ChainPluginInput[] = [];
+  if (!critique) return collected;
+
+  for (const action of critique.actionPlan || []) {
+    const stemName = action.targetStem || 'Mix_Action';
+    for (const fx of action.recommendedChain || []) {
+      collected.push({
+        trackName: stemName,
+        name: fx.name,
+        purpose: fx.purpose,
+        deepDive: fx.deepDive,
+      });
+    }
+  }
+
+  for (const help of critique.specificHelp || []) {
+    for (const fx of help.recommendedChain || []) {
+      collected.push({
+        trackName: 'Specific_Fix',
+        name: fx.name,
+        purpose: fx.purpose,
+        deepDive: fx.deepDive,
+      });
+    }
+  }
+
+  return collected;
+}
+
+function normalizeDeepDiveParamValue(
+  paramName: string,
+  rawValue: string,
+  fallbackDefault = 0.5
+): number {
+  const v = String(rawValue || '').trim();
+  const lowerV = v.toLowerCase();
+  const lowerP = String(paramName || '').toLowerCase();
+
+  if (lowerV === 'on' || lowerV === 'enabled' || lowerV === 'enable' || lowerV === 'active' || lowerV === 'in' || lowerV === 'true') {
+    return 1.0;
+  }
+  if (lowerV === 'off' || lowerV === 'disabled' || lowerV === 'bypass' || lowerV === 'bypassed' || lowerV === 'out' || lowerV === 'false') {
+    return 0.0;
+  }
+
+  const freqHz = parseFreqHz(v);
+  if (freqHz !== null) {
+    const clampedHz = Math.max(20, Math.min(20000, freqHz));
+    return Number((Math.log(clampedHz / 20) / Math.log(1000)).toFixed(4));
+  }
+
+  const pctMatch = v.match(/(-?\d+(?:\.\d+)?)\s*%/);
+  if (pctMatch) {
+    const pct = parseFloat(pctMatch[1]);
+    if (Number.isFinite(pct)) return Number(Math.max(0, Math.min(1, pct / 100)).toFixed(4));
+  }
+
+  const ratioMatch = v.match(/(\d+(?:\.\d+)?)\s*:\s*1/);
+  if (ratioMatch) {
+    const ratio = parseFloat(ratioMatch[1]);
+    if (Number.isFinite(ratio)) return Number(Math.max(0, Math.min(1, (ratio - 1) / 19)).toFixed(4));
+  }
+
+  const dbVal = parseDbVal(v);
+  if (dbVal !== null) {
+    if (lowerP.includes('thresh')) {
+      return Number(Math.max(0, Math.min(1, (dbVal + 60) / 60)).toFixed(4));
+    }
+    return Number(Math.max(0, Math.min(1, (dbVal + 24) / 48)).toFixed(4));
+  }
+
+  const msMatch = v.match(/(\d+(?:\.\d+)?)\s*(ms|sec|s\b)/i);
+  if (msMatch) {
+    const rawNum = parseFloat(msMatch[1]);
+    const ms = msMatch[2].toLowerCase().startsWith('s') ? rawNum * 1000 : rawNum;
+    if (Number.isFinite(ms)) return Number(Math.max(0, Math.min(1, Math.log1p(ms) / Math.log1p(2000))).toFixed(4));
+  }
+
+  const numericMatch = v.match(/-?\d+(?:\.\d+)?/);
+  if (numericMatch) {
+    const val = parseFloat(numericMatch[0]);
+    if (Number.isFinite(val)) {
+      if (val >= 0 && val <= 1) return Number(val.toFixed(4));
+      return Number(Math.max(0, Math.min(1, (val + 24) / 48)).toFixed(4));
+    }
+  }
+
+  return Number.isFinite(fallbackDefault) ? Math.max(0, Math.min(1, fallbackDefault)) : 0.5;
+}
+
 export function buildBgChainSlots(
-  plugins: Array<{ name: string; purpose?: string; deepDive?: Array<{ parameter: string; value: string }> }>,
+  plugins: Array<{ trackName?: string; name: string; purpose?: string; deepDive?: Array<{ parameter: string; value: string }> }>,
   learnedSchemas: PluginPresetSchemaRecord[] = []
 ): Array<{
+  trackName?: string;
   pluginName: string;
   vst3Cid?: string;
+  templateB64?: string;
   bypassed: boolean;
   purpose: string;
   parameters: Record<string, number>;
 }> {
   return (plugins || []).map((pl) => {
-    const schema = learnedSchemas.find(
-      (s) =>
-        s.pluginName.toLowerCase().includes(pl.name.toLowerCase()) ||
-        pl.name.toLowerCase().includes(s.pluginName.toLowerCase())
-    );
+    const schema = findMatchingLearnedSchema(pl.name, learnedSchemas);
     const paramMap: Record<string, number> = {};
     if (schema?.parameters) {
       for (const sp of schema.parameters) {
@@ -462,20 +698,25 @@ export function buildBgChainSlots(
     }
     if (Array.isArray(pl.deepDive)) {
       for (const dd of pl.deepDive) {
-        const numericMatch = String(dd.value || '').match(/-?\d+(\.\d+)?/);
-        if (numericMatch) {
-          const val = parseFloat(numericMatch[0]);
-          const normalized = val >= 0 && val <= 1 ? val : Math.max(0, Math.min(1, (val + 24) / 48));
-          const key = schema?.parameters.find((p) =>
-            p.name.toLowerCase().includes(dd.parameter.toLowerCase())
-          )?.name || dd.parameter;
-          paramMap[key] = Number(normalized.toFixed(4));
-        }
+        const ddParamLower = String(dd.parameter || '').toLowerCase().trim();
+        const matchedSchemaParam = schema?.parameters.find((p) => {
+          const pn = p.name.toLowerCase();
+          return pn === ddParamLower || pn.includes(ddParamLower) || ddParamLower.includes(pn);
+        });
+        const key = matchedSchemaParam?.name || dd.parameter;
+        if (!key) continue;
+        paramMap[key] = normalizeDeepDiveParamValue(
+          key,
+          String(dd.value || ''),
+          matchedSchemaParam?.defaultValue ?? 0.5
+        );
       }
     }
     return {
-      pluginName: pl.name,
+      ...(pl.trackName ? { trackName: pl.trackName } : {}),
+      pluginName: schema?.pluginName || pl.name,
       vst3Cid: schema?.vst3Cid,
+      ...(schema?.templateB64 ? { templateB64: schema.templateB64 } : {}),
       bypassed: false,
       purpose: pl.purpose || 'Studio Chain Slot',
       parameters: paramMap,
@@ -627,16 +868,45 @@ export function buildRecipePresetFiles(
       continue;
     }
 
-    const schema = learnedSchemas.find(
-      (s) =>
-        s.pluginName.toLowerCase() === lower ||
-        s.pluginName.toLowerCase().includes(lower) ||
-        lower.includes(s.pluginName.toLowerCase())
-    );
+    const schema = findMatchingLearnedSchema(pl.name, learnedSchemas);
     if (schema?.templateB64) {
       try {
-        const bytes = base64ToUint8(schema.templateB64);
+        let bytes = base64ToUint8(schema.templateB64);
         if (bytes.length > 16) {
+          // If the VST3 chunk embeds readable XML parameters (<PARAM id="..." value="..."/>),
+          // keep exact chunk container length intact when patching ASCII numeric strings.
+          if (Array.isArray(pl.deepDive) && pl.deepDive.length > 0 && bytes.length < 256 * 1024) {
+            try {
+              const latin1 = new TextDecoder('latin1').decode(bytes);
+              if (latin1.includes('<PARAM ') && latin1.includes('value="')) {
+                let patched = latin1;
+                for (const dd of pl.deepDive) {
+                  const matchedParam = schema.parameters.find((sp) => {
+                    const pn = sp.name.toLowerCase();
+                    const dn = String(dd.parameter || '').toLowerCase();
+                    return pn === dn || pn.includes(dn) || dn.includes(pn);
+                  });
+                  if (matchedParam?.id) {
+                    const normVal = normalizeDeepDiveParamValue(
+                      matchedParam.name,
+                      String(dd.value || ''),
+                      matchedParam.defaultValue
+                    );
+                    const escapedId = matchedParam.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const re = new RegExp(`(<PARAM[^>]*id=["']${escapedId}["'][^>]*value=["'])([^"']+)(["'])`, 'i');
+                    patched = patched.replace(re, (_m, pre, _oldVal, post) => `${pre}${normVal.toFixed(4)}${post}`);
+                  }
+                }
+                if (patched !== latin1 && patched.length === latin1.length) {
+                  const outBuf = new Uint8Array(patched.length);
+                  for (let idx = 0; idx < patched.length; idx++) {
+                    outBuf[idx] = patched.charCodeAt(idx) & 0xff;
+                  }
+                  bytes = outBuf;
+                }
+              }
+            } catch {}
+          }
           out.push({
             fileName: uniqueName(`${prefix}${schema.pluginName}`, schema.presetExt || '.vst3preset'),
             pluginName: schema.pluginName,
@@ -648,6 +918,79 @@ export function buildRecipePresetFiles(
   }
 
   return out;
+}
+
+export async function generateChainPresetsZipBlob(
+  sessionTitle: string,
+  bpm: number | undefined,
+  chainPlugins: ChainPluginInput[],
+  learnedSchemas: PluginPresetSchemaRecord[] = []
+): Promise<{ blob: Blob; presetCount: number; slotCount: number }> {
+  const JSZip = (await import('jszip')).default;
+  const zip = new JSZip();
+
+  const safeTitle = (sessionTitle || 'BeatGangsta_Session')
+    .replace(/[^a-z0-9_-]+/gi, '_')
+    .replace(/^_+|_+$/g, '') || 'BeatGangsta_Session';
+
+  const presetFiles = buildRecipePresetFiles(chainPlugins, learnedSchemas);
+  const slots = buildBgChainSlots(chainPlugins, learnedSchemas);
+
+  for (const pf of presetFiles) {
+    zip.file(pf.fileName, pf.bytes);
+  }
+
+  const bgChainJson = {
+    schemaVersion: 1,
+    sessionTitle: sessionTitle || 'BeatGangsta Session',
+    bpm: bpm || 120,
+    slots,
+  };
+  zip.file(`${safeTitle}_chain.bgchain`, JSON.stringify(bgChainJson, null, 2));
+
+  const b64List = presetFiles.map((f) => ({
+    relativeName: f.fileName,
+    base64: uint8ToBase64(f.bytes),
+  }));
+  if (b64List.length > 0) {
+    zip.file('Apply_Presets_Windows.ps1', generatePresetPowerShellScript('', b64List));
+    zip.file('apply_presets_mac_linux.sh', generatePresetShellScript('', b64List));
+  }
+
+  const readme = [
+    `BEATGANGSTA STUDIO PRESETS PACKAGE — ${sessionTitle || 'Session'}`,
+    `================================================================`,
+    ``,
+    `1. Direct Plugin Presets Included: ${presetFiles.length} file(s)`,
+    `   - .ffp files load directly into FabFilter Pro-Q 3 / Pro-Q 4.`,
+    `   - .vst3preset files load directly into compatible VST3 plugins.`,
+    ``,
+    `2. Universal Gear Rack Chain (${safeTitle}_chain.bgchain — ${slots.length} slot(s)):`,
+    `   - Open BeatGangsta Rack (Standalone or in your DAW).`,
+    `   - Go to Tab 4 (Rack Chains) -> Load .bgchain file.`,
+    `   - Click "Export .vst3preset Files" to automatically bake and dial`,
+    `     native .vst3preset files for EVERY proprietary VST in this recipe`,
+    `     or mix critique (1 plugin at a time in isolated mode).`,
+    ``,
+    `Included Chain Slots:`,
+    ...slots.map(
+      (s, idx) =>
+        `  ${String(idx + 1).padStart(2, '0')}. [${s.trackName || 'Track'}] ${s.pluginName} (${Object.keys(s.parameters).length} params)`
+    ),
+    ``,
+  ].join('\r\n');
+  zip.file('README_HOW_TO_LOAD_PRESETS.txt', readme);
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'STORE',
+  });
+
+  return {
+    blob,
+    presetCount: presetFiles.length,
+    slotCount: slots.length,
+  };
 }
 
 export function parseGearPresetMapJson(

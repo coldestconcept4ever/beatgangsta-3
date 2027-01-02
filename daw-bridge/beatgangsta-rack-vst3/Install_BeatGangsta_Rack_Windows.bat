@@ -18,6 +18,7 @@ echo.
 set "SRC_DIR=%~dp0"
 set "VST3_SRC=%SRC_DIR%BeatGangsta Rack.vst3"
 set "EXE_SRC=%SRC_DIR%BeatGangsta Rack.exe"
+set "SCANNER_SRC=%SRC_DIR%BeatGangstaVST3Scanner.exe"
 
 if not exist "%VST3_SRC%" (
     echo [ERROR] Could not find "BeatGangsta Rack.vst3" next to this installer.
@@ -28,6 +29,7 @@ if not exist "%VST3_SRC%" (
 
 echo Stopping any running BeatGangsta Rack instances...
 taskkill /F /IM "BeatGangsta Rack.exe" >nul 2>&1
+taskkill /F /IM "BeatGangstaVST3Scanner.exe" >nul 2>&1
 timeout /t 1 /nobreak >nul
 
 :: Clean up ALL previous VST3 installations across system & user plugin folders
@@ -55,7 +57,7 @@ if %errorlevel%==0 (
     set "DEST_VST3=%SYS_VST3%\BeatGangsta Rack.vst3"
 ) else (
     if not exist "%USR_VST3%" mkdir "%USR_VST3%"
-    xcopy /E /I /Y "%VST3_SRC%" "%USR_VST3%\BeatGangsta Rack.vst3\" >nul
+    xcopy /E /I /Y "%VST3_SRC%" "%USR_VST3%\BeatGangsta Rack.vst3\" >nul 2>&1
     set "DEST_VST3=%USR_VST3%\BeatGangsta Rack.vst3"
 )
 
@@ -69,6 +71,9 @@ if exist "%EXE_SRC%" (
     )
     mkdir "!APP_DIR!" >nul 2>&1
     copy /Y "%EXE_SRC%" "!APP_DIR!\BeatGangsta Rack.exe" >nul
+    if exist "%SCANNER_SRC%" (
+        copy /Y "%SCANNER_SRC%" "!APP_DIR!\BeatGangstaVST3Scanner.exe" >nul
+    )
     echo [OK] Installed Standalone app to: !APP_DIR!\BeatGangsta Rack.exe
 
     :: Refresh Desktop & Start Menu shortcuts cleanly with embedded mascot icon

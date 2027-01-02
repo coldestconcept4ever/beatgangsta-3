@@ -120,6 +120,8 @@ private:
     void scanLocalFoldersNow();
     void syncSinglePluginToBeatGangsta (int filteredIndex);
     void syncAllUnuploadedPlugins();
+    void learnAndSyncAllToDrive();
+    void exportLoadedChainPresets();
     void openPluginInPresetCreator (int filteredIndex);
 
     // Preset Creator Actions
@@ -157,6 +159,8 @@ private:
     bool folderDrawerOpen = false;
     bool diagnosticsDrawerOpen = false;
     bool isBusySync = false;
+    bool isBusyLearnAll = false;
+    std::atomic<bool> learnCancelFlag { false };
     bool lastScanWasRunning = false;
     bool appliedWindowIcon = false;
     juce::uint64 lastSeenRevision = 0;
@@ -186,6 +190,7 @@ private:
     juce::TextButton filterAllBtn { "All" };
     juce::TextButton filterNewBtn { "Not Uploaded" };
     juce::TextButton filterSyncedBtn { "In Gear Rack" };
+    BgIconButton learnAllDriveBtn { "Learn All -> Drive", BgIconButton::IconKind::UpArrow, juce::Colour (0xff0284c7), juce::Colours::white };
     BgIconButton syncAllBtn { "Sync All (0)", BgIconButton::IconKind::Refresh, juce::Colour (0xff0ea5e9), juce::Colours::white };
 
     class FolderListModel : public juce::ListBoxModel
@@ -287,7 +292,9 @@ private:
 
     // Tab 4: Rack Chains Controls
     juce::TextButton loadChainBtn { "Load .bgchain From MIDI ZIP" };
+    BgIconButton renderChainPresetsBtn { "Export .vst3preset Files", BgIconButton::IconKind::UpArrow, juce::Colour (0xff0284c7), juce::Colours::white };
     juce::Label chainTitleLabel;
+    juce::File lastLoadedChainFile;
 
     // Tab 5: Admin Directory & User Vault Inspector Controls
     juce::TextEditor adminSearchEditor;

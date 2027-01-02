@@ -2975,6 +2975,7 @@ app.get("/api/presets/vst3-bridge-bundle", async (req, res) => {
       if (fs.existsSync(vst3Dir)) {
         addDirToZip(vst3Dir, rootFolder.folder("BeatGangsta Rack.vst3"));
         addFileIfExists(path.join(winPrebuilt, "BeatGangsta Rack.exe"), rootFolder, "BeatGangsta Rack.exe");
+        addFileIfExists(path.join(winPrebuilt, "BeatGangstaVST3Scanner.exe"), rootFolder, "BeatGangstaVST3Scanner.exe");
         addFileIfExists(
           path.join(bridgeDir, "Install_BeatGangsta_Rack_Windows.bat"),
           rootFolder,
@@ -5808,16 +5809,77 @@ if (process.env.NODE_ENV !== 'production') {
         args: [uid as string]
       });
 
-      const plugins = result.rows.map(row => ({
-        vendor: row.vendor,
-        name: row.name,
-        type: row.type,
-        version: row.version,
-        tier: row.tier,
-        parameters: row.parameters ? JSON.parse(row.parameters as string) : [],
-        description: row.description,
-        features: row.features ? JSON.parse(row.features as string) : []
-      }));
+      const canonPlugin = (s: unknown) =>
+        String(s || "")
+          .toLowerCase()
+          .replace(/\((vst3|vst2|vst|au|aax|x64|x86|64-bit|64bit|mono|stereo)\)/gi, "")
+          .replace(/\[(vst3|au|64)\]/gi, "")
+          .replace(/[^a-z0-9]+/g, "");
+
+      let learnedSchemas: any[] = [];
+      try {
+        const userRowRes = await client.execute({
+          sql: `SELECT email FROM users WHERE uid = ? LIMIT 1`,
+          args: [uid as string]
+        });
+        const ownerEmail = userRowRes.rows?.[0]?.email
+          ? String(userRowRes.rows[0].email).trim().toLowerCase()
+          : "";
+        if (ownerEmail) {
+          const schemasRes = await client.execute({
+            sql: `SELECT plugin_name, vst3_cid, preset_ext, param_count, parameters_json, template_b64, plugin_version FROM plugin_preset_schemas WHERE LOWER(owner_email) = LOWER(?) ORDER BY updated_at DESC`,
+            args: [ownerEmail]
+          });
+          learnedSchemas = (schemasRes.rows || []).map((sr: any) => {
+            let parsedParams: any[] = [];
+            try {
+              parsedParams = sr.parameters_json ? JSON.parse(String(sr.parameters_json)) : [];
+            } catch {}
+            return {
+              pluginName: String(sr.plugin_name || ""),
+              canon: canonPlugin(sr.plugin_name),
+              vst3Cid: sr.vst3_cid ? String(sr.vst3_cid) : undefined,
+              presetExt: sr.preset_ext ? String(sr.preset_ext) : undefined,
+              paramCount: Number(sr.param_count || 0),
+              paramNames: Array.isArray(parsedParams)
+                ? parsedParams
+                    .map((p: any) => (typeof p === "string" ? p : String(p?.name || "")))
+                    .filter(Boolean)
+                : [],
+              hasPresetTemplate: Boolean(sr.template_b64),
+              pluginVersion: sr.plugin_version ? String(sr.plugin_version) : undefined,
+            };
+          });
+        }
+      } catch {}
+
+      const plugins = result.rows.map(row => {
+        const rawParams: string[] = row.parameters ? JSON.parse(row.parameters as string) : [];
+        const pluginCanon = canonPlugin(row.name);
+        const matched = learnedSchemas.find(
+          (ls) =>
+            ls.canon &&
+            pluginCanon &&
+            (ls.canon === pluginCanon ||
+              ls.canon.includes(pluginCanon) ||
+              pluginCanon.includes(ls.canon))
+        );
+        const mergedParams = matched?.paramNames?.length
+          ? Array.from(new Set([...rawParams, ...matched.paramNames])).slice(0, 256)
+          : rawParams;
+
+        return {
+          vendor: row.vendor,
+          name: row.name,
+          type: row.type,
+          version: row.version || matched?.pluginVersion || '',
+          tier: row.tier,
+          parameters: mergedParams,
+          description: row.description,
+          features: row.features ? JSON.parse(row.features as string) : [],
+          ...(matched ? { presetExt: matched.presetExt, hasPresetTemplate: matched.hasPresetTemplate } : {}),
+        };
+      });
 
       res.json({ plugins });
     } catch (error) {

@@ -19,3 +19,17 @@ Therefore, you must enforce a **strict guard** against including any parameters,
 When researching new plugins or verifying/auditing existing ones:
 - **Always Consult Software Manuals**: Prioritize the official Universal Audio Software Manual over generic analog hardware articles.
 - **Strictly Reject Hardware Details**: If an AI research pass returns physical-only parameters or chassis settings, they must be discarded immediately.
+
+## ⚙️ Windows VST3/EXE Cross-Compile Rules (BeatGangsta Rack)
+
+The AI Studio sandbox has **4 GB RAM with 0 B swap** and a **900s command timeout**. To avoid OOM kernel freezes or 15-minute rollbacks when building `daw-bridge/beatgangsta-rack-vst3`:
+1. **NEVER run `-j 2` or parallel Clang++ jobs**: Always force `-j 1` (`CMAKE_BUILD_PARALLEL_LEVEL=1`). Two concurrent Clang++ processes compiling JUCE unity `.cpp` files exceed 4 GB RAM and freeze the swapless container.
+2. **Always use `-O1 -g0` for Release cross-compiles**: JUCE's default `-O3` doubles compile time and memory usage on Clang. Use `-DCMAKE_CXX_FLAGS_RELEASE="-O1 -g0 -DNDEBUG"` and `-DCMAKE_C_FLAGS_RELEASE="-O1 -g0 -DNDEBUG"`.
+3. **NEVER run the full download + juceaide + VST3 + Standalone + Scanner build in one monolithic command**: Run `rebuild_win64_prebuilt.sh` in separate cached steps:
+   - Step 1: `bash daw-bridge/beatgangsta-rack-vst3/rebuild_win64_prebuilt.sh toolchain`
+   - Step 2: `bash daw-bridge/beatgangsta-rack-vst3/rebuild_win64_prebuilt.sh configure`
+   - Step 3: `bash daw-bridge/beatgangsta-rack-vst3/rebuild_win64_prebuilt.sh rack`
+   - Step 4: `bash daw-bridge/beatgangsta-rack-vst3/rebuild_win64_prebuilt.sh scanner && bash daw-bridge/beatgangsta-rack-vst3/rebuild_win64_prebuilt.sh package`
+4. **NEVER pass `--clean` between build steps**: Keep `/var/tmp/bg-tools/build-win` intact across steps so CMake/Ninja compiles incrementally. Only clean `/var/tmp/bg-tools` after `package` has copied verified binaries into `prebuilt/win64/`.
+5. **Do not rely on `.tools/cmake` or `.tools/juce` blindly**: Verify `.tools/cmake/share` and `.tools/juce/modules/juce_graphics/juce_graphics.h` actually exist; otherwise let `ensure_win_toolchain.sh` populate `/var/tmp/bg-tools` once.
+
